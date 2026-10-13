@@ -656,6 +656,48 @@ def generate():
         user_input = _build_user_input_from_track_row(r)
         user_input = _apply_similarity_blend(user_input)
 
+
+        # ----------------------------
+        # Similarity semantic anchors
+        # ----------------------------
+        # If the user did not manually select genres/regions,
+        # use the seed track genres as soft semantic anchors.
+        excluded_genres_l = {
+            str(g).strip().lower()
+            for g in (exclude_genres or [])
+            if str(g).strip()
+        }
+
+        seed_genres = [
+            g for g in _extract_genres_from_row(r)
+            if g and g.strip().lower() not in excluded_genres_l
+        ]
+
+        similarity_base_genres = include_genres_final if include_genres_final else seed_genres
+
+        # ----------------------------
+        # Similarity popularity policy
+        # ----------------------------
+        # If the user selected a popularity tier, respect it.
+        # Otherwise infer a tier from the seed track popularity.
+        similarity_popularity_tier = tier
+
+        if not similarity_popularity_tier:
+            try:
+                seed_popularity = pd.to_numeric(r.get("popularity", None), errors="coerce")
+
+                if pd.notna(seed_popularity):
+                    if seed_popularity >= 75:
+                        similarity_popularity_tier = "mainstream"
+                    elif seed_popularity >= 40:
+                        similarity_popularity_tier = "balanced"
+                    elif seed_popularity >= 15:
+                        similarity_popularity_tier = "niche"
+                    else:
+                        similarity_popularity_tier = "deep"
+            except Exception:
+                similarity_popularity_tier = ""
+
         universe_idx = recommender.build_universe_indices(
             selected_regions=region_isos,
             include_artists=artists,
@@ -677,10 +719,10 @@ def generate():
             shuffle_within_top=True,
             random_state=42,
             dontcare=dontcare,
-            popularity_tier=tier,
-            popularity_genres=genres_list,
+            popularity_tier=similarity_popularity_tier,
+            popularity_genres=similarity_base_genres,
             selected_regions=region_isos,
-            manual_genres=genres_list,
+            manual_genres=similarity_base_genres,
         )
 
         if "_row_idx" not in pool_df.columns:
@@ -706,7 +748,7 @@ def generate():
                 k=seed_k,
                 max_per_artist=4,
                 include_artists=artists,
-                include_genres=include_genres_final,
+                include_genres=similarity_base_genres,
                 include_mode="prefer",
                 exclude_artists=exclude_artists,
                 exclude_genres=exclude_genres,
@@ -723,7 +765,7 @@ def generate():
             bridge_genres_seed = _bridge_genres_from_results(
                 seed_df,
                 exclude_genres=exclude_genres,
-                already_included_genres=include_genres_final,
+                already_included_genres=similarity_base_genres,
                 top_n=25,
             )
 
@@ -742,7 +784,7 @@ def generate():
 
             wide_genres = []
             seen_wide = set()
-            for g in (include_genres_final + bridge_genres_seed):
+            for g in (similarity_base_genres + bridge_genres_seed):
                 gs = str(g).strip()
                 gl = gs.lower()
                 if gs and gl not in seen_wide:
@@ -792,7 +834,7 @@ def generate():
                 k=TARGET,
                 max_per_artist=cap,
                 include_artists=artists,
-                include_genres=include_genres_final,
+                include_genres=similarity_base_genres,
                 include_mode="prefer",
                 exclude_artists=exclude_artists,
                 exclude_genres=exclude_genres,
@@ -825,7 +867,7 @@ def generate():
                 k=missing,
                 max_per_artist=4,
                 include_artists=artists or [],
-                include_genres=include_genres_final or [],
+                include_genres=similarity_base_genres or [],
                 include_mode="prefer",          # <-- niente intrusi anche nel wide
                 exclude_artists=exclude_artists,
                 exclude_genres=exclude_genres,
@@ -853,7 +895,7 @@ def generate():
             bridge_genres = _bridge_genres_from_results(
                 playlist_df,
                 exclude_genres=exclude_genres,
-                already_included_genres=include_genres_final,  # manual + region
+                already_included_genres=similarity_base_genres,
                 top_n=25,
             )
 
@@ -932,7 +974,7 @@ def generate():
         # ---- DEBUG EXTRA GENRES----
         extra_genres = _debug_genres_not_in_filters(
             playlist_df,
-            include_genres=include_genres_final,
+            include_genres=similarity_base_genres,
             exclude_genres=exclude_genres,
         )
 
