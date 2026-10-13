@@ -1,5 +1,6 @@
 flask>=2.3
 pandas>=2.0
 numpy>=1.24
-requests>=2.31rapidfuzz>=3.0
+requests>=2.31
+rapidfuzz>=3.0
 duckdb>=0.10
