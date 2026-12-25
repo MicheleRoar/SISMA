@@ -1,9 +1,42 @@
+import os
+
 from flask import Flask
 from pathlib import Path
 
+from .services.catalog import Catalog
 from .services.data_store import DataStore
+from .services.extender_service import ExtenderService
+from .services.jobs import JobRunner
 from .services.recommender import PlaylistRecommender, RecommenderConfig
 from .services.planner_service import PlannerService
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DATA_DIR = PROJECT_ROOT / "data"
+EXTENSIONS_DIR = DATA_DIR / "archive" / "extensions"
+CLEANING_CSV = DATA_DIR / "working" / "cleaning" / "decisions.csv"
+
+
+def load_core_services(app):
+    """(Re)build the dataset-backed singletons, then swap them in together."""
+    store = DataStore(
+        tracks_csv_path=str(DATA_DIR / "archive" / "tracks.csv"),
+        artists_csv_path=str(DATA_DIR / "archive" / "artists.csv"),
+        ui_genre_min_count=50,
+        ui_genre_top_k=200,
+        extensions_dir=EXTENSIONS_DIR,
+        cleaning_csv_path=None if os.environ.get("SISMA_CLEAN") == "0" else str(CLEANING_CSV),
+    )
+
+    config = RecommenderConfig(k=50, max_per_artist=2)
+    recommender = PlaylistRecommender(store, config=config)
+    planner_service = PlannerService(recommender)
+
+    app.config.update(
+        DATASTORE=store,
+        RECOMMENDER=recommender,
+        PLANNER_SERVICE=planner_service,
+    )
 
 
 def create_app():
@@ -31,20 +64,16 @@ def create_app():
     # -------------------------
     # Core services (singletons)
     # -------------------------
-    store = DataStore(
-        tracks_csv_path="data/archive/tracks.csv",
-        artists_csv_path="data/archive/artists.csv",
-        ui_genre_min_count=50,
-        ui_genre_top_k=200,
+    load_core_services(app)
+
+    app.config["EXTENDER_JOBS"] = JobRunner()
+    app.config["EXTENDER_SERVICE"] = ExtenderService(
+        Catalog(
+            tracks_parquet=DATA_DIR / "processed" / "tracks_sisma.parquet",
+            artists_csv=DATA_DIR / "processed" / "artists.csv",
+            archive_artists_csv=DATA_DIR / "archive" / "artists.csv",
+        ),
+        ext_dir=EXTENSIONS_DIR,
     )
-
-    config = RecommenderConfig(k=50, max_per_artist=2)
-    recommender = PlaylistRecommender(store, config=config)
-
-    planner_service = PlannerService(recommender)
-
-    app.config["DATASTORE"] = store
-    app.config["RECOMMENDER"] = recommender
-    app.config["PLANNER_SERVICE"] = planner_service
 
     return app

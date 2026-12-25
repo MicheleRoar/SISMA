@@ -3,7 +3,12 @@
   // === CONFIG ===
   const CLIENT_ID = "5c7386061e1b4d46ac74c69d70cdee21";
   const REDIRECT_URI = "http://127.0.0.1:5001/spotify/callback";
-  const SCOPES = ["playlist-modify-private"].join(" ");
+  const SCOPES = [
+    "playlist-modify-private",
+    // Extender: read the user's playlists
+    "playlist-read-private",
+    "playlist-read-collaborative",
+  ].join(" ");
 
   const AUTH_URL = "https://accounts.spotify.com/authorize";
   const TOKEN_URL = "https://accounts.spotify.com/api/token";
@@ -111,7 +116,8 @@
     return Array.from(bytes, b => possible[b % possible.length]).join("");
   }
 
-  function setToken(accessToken, expiresInSec) {
+  function setToken(accessToken, expiresInSec, scope) {
+    localStorage.setItem("spotify_scope", scope || "");
     localStorage.setItem("spotify_access_token", accessToken);
     localStorage.setItem("spotify_expires_at", String(Date.now() + expiresInSec * 1000));
   }
@@ -237,7 +243,7 @@
     }
 
     const data = await res.json();
-    setToken(data.access_token, data.expires_in);
+    setToken(data.access_token, data.expires_in, data.scope);
 
     const returnUrl = sessionStorage.getItem("sisma_return_url") || "/";
 
@@ -275,9 +281,7 @@
   }
 
   async function createSpotifyPlaylistNamed(name, trackIds, description = "") {
-    const me = await spotifyFetch("/me");
-
-    const playlist = await spotifyFetch(`/users/${me.id}/playlists`, {
+    const playlist = await spotifyFetch("/me/playlists", {
       method: "POST",
       body: {
         name,
@@ -291,7 +295,7 @@
     // Spotify: max 100 uris per request
     for (let i = 0; i < uris.length; i += 100) {
       const chunk = uris.slice(i, i + 100);
-      await spotifyFetch(`/playlists/${playlist.id}/tracks`, {
+      await spotifyFetch(`/playlists/${playlist.id}/items`, {
         method: "POST",
         body: { uris: chunk },
       });
@@ -563,5 +567,12 @@
     updateButtons();
   });
 
+  // Tokens issued before the read scopes were added cannot list playlists.
+  function getReadToken() {
+    const granted = (localStorage.getItem("spotify_scope") || "").split(" ");
+    return granted.includes("playlist-read-private") ? getToken() : null;
+  }
+
   window.spotifyHandleCallback = spotifyHandleCallback;
+  window.sismaSpotify = { login: spotifyLogin, getReadToken };
 })();

@@ -1,416 +1,193 @@
 # app/blueprints/extender/routes.py
 from __future__ import annotations
 
-import json
-import shutil
-import time
-from datetime import datetime
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from flask import Blueprint, current_app, jsonify, render_template, request
 
-import pandas as pd
-import requests
-from flask import Blueprint, jsonify, render_template, request
-
-from app.services.genre_builder import build_artist_genre_lookup, enrich_tracks_with_genres
-from scripts.deduplicate_tracks_and_artists import deduplicate_artists_by_id
+from app.services import exportify
+from app.services.extensions import active_batch_ids, list_batches, set_batch_active
+from app.services.jobs import JobBusy
+from app.services.spotify_client import SpotifyClient, SpotifyError, parse_playlist_id
 
 bp = Blueprint("extender", __name__, url_prefix="/extender")
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-ARCHIVE_DIR = PROJECT_ROOT / "data" / "archive"
-TRACKS_ARCHIVE_PATH = ARCHIVE_DIR / "tracks.csv"
-ARTISTS_ARCHIVE_PATH = ARCHIVE_DIR / "artists.csv"
-BACKUPS_DIR = ARCHIVE_DIR / "_backups"
+MAX_CSV_BYTES = 20 * 1024 * 1024
 
-SPOTIFY_API = "https://api.spotify.com/v1"
 
-FEATURE_COLS = [
-    "danceability", "energy", "key", "loudness", "mode", "speechiness",
-    "acousticness", "instrumentalness", "liveness", "valence", "tempo", "time_signature",
-]
-TRACKS_OUT_COLUMNS = [
-    "id", "name", "popularity", "duration_ms", "explicit", "artists", "id_artists",
-    "release_date",
-] + FEATURE_COLS
-ARTISTS_OUT_COLUMNS = ["id", "followers", "genres", "name", "popularity"]
+def _service():
+    return current_app.config["EXTENDER_SERVICE"]
 
 
-# ----------------------------
-# Spotify HTTP helpers
-# ----------------------------
-def _spotify_get_json(token: str, url: str, params: Optional[dict] = None) -> dict:
-    headers = {"Authorization": f"Bearer {token}"}
-    r = requests.get(url, headers=headers, params=params, timeout=20)
+def _jobs():
+    return current_app.config["EXTENDER_JOBS"]
 
-    if r.status_code == 429:
-        wait = int(r.headers.get("Retry-After", 5))
-        time.sleep(wait)
-        return _spotify_get_json(token, url, params)
 
-    r.raise_for_status()
-    return r.json()
+def _error(message: str, status: int = 400):
+    return jsonify({"ok": False, "error": message}), status
 
 
-def _fetch_me(token: str) -> dict:
-    return _spotify_get_json(token, f"{SPOTIFY_API}/me")
-
-
-def _fetch_playlists(token: str, user_id: str, include_all: bool = False) -> List[dict]:
-    """
-    By default only returns playlists owned by `user_id`. If `include_all` is
-    True, also includes playlists the user merely follows/collaborates on.
-    """
-    playlists: List[dict] = []
-    url = f"{SPOTIFY_API}/me/playlists"
-    params = {"limit": 50}
-
-    while url:
-        data = _spotify_get_json(token, url, params)
-        for p in data.get("items", []) or []:
-            owner = p.get("owner") or {}
-            if include_all or owner.get("id") == user_id:
-                playlists.append(p)
-        url = data.get("next")
-        params = None
-
-    return playlists
-
-
-
-def _fetch_playlist_tracks(token: str, playlist_id: str) -> List[dict]:
-    tracks: List[dict] = []
-    url = f"{SPOTIFY_API}/playlists/{playlist_id}/tracks"
-    params = {"limit": 100}
-
-    while url:
-        data = _spotify_get_json(token, url, params)
-        for item in data.get("items", []) or []:
-            t = item.get("track")
-            if not t or t.get("type") != "track" or not t.get("id"):
-                continue
-            tracks.append(t)
-        url = data.get("next")
-        params = None
-
-    return tracks
-
-
-def _fetch_audio_features(token: str, track_ids: List[str]) -> Tuple[pd.DataFrame, Optional[str]]:
-    rows: List[dict] = []
-    warning: Optional[str] = None
-
-    for i in range(0, len(track_ids), 100):
-        batch = track_ids[i:i + 100]
-        try:
-            data = _spotify_get_json(token, f"{SPOTIFY_API}/audio-features", {"ids": ",".join(batch)})
-        except requests.HTTPError as e:
-            warning = (
-                f"audio-features request failed ({e}) - this endpoint is restricted for most "
-                "apps; new tracks will be missing audio features (danceability, energy, etc.)."
-            )
-            break
-        rows.extend([x for x in (data.get("audio_features") or []) if x])
-
-    cols = ["id"] + FEATURE_COLS
-    df = pd.DataFrame(rows)[cols] if rows else pd.DataFrame(columns=cols)
-    return df, warning
-
-
-def _fetch_artists(token: str, artist_ids: List[str]) -> List[dict]:
-    out: List[dict] = []
-
-    for i in range(0, len(artist_ids), 50):
-        batch = artist_ids[i:i + 50]
-        data = _spotify_get_json(token, f"{SPOTIFY_API}/artists", {"ids": ",".join(batch)})
-        for a in data.get("artists", []) or []:
-            if a:
-                out.append(a)
-
-    return out
-
-
-# ----------------------------
-# Transform helpers (pure, no network - testable in isolation)
-# ----------------------------
-def _build_tracks_out(raw_tracks: List[dict], features_df: pd.DataFrame) -> pd.DataFrame:
-    rows = []
-    for t in raw_tracks:
-        rows.append({
-            "id": t["id"],
-            "name": t.get("name", ""),
-            "popularity": t.get("popularity", 0),
-            "duration_ms": t.get("duration_ms", 0),
-            "explicit": int(bool(t.get("explicit"))),
-            "artists": [a.get("name", "") for a in (t.get("artists") or [])],
-            "id_artists": [a.get("id") for a in (t.get("artists") or []) if a.get("id")],
-            "release_date": (t.get("album") or {}).get("release_date", ""),
-        })
-
-    if not rows:
-        return pd.DataFrame(columns=TRACKS_OUT_COLUMNS)
-
-    df = pd.DataFrame(rows).drop_duplicates(subset=["id"]).reset_index(drop=True)
-    out = df.merge(features_df, on="id", how="left")
-
-    for c in TRACKS_OUT_COLUMNS:
-        if c not in out.columns:
-            out[c] = None
-
-    return out[TRACKS_OUT_COLUMNS]
-
-
-def _build_artists_out(raw_artists: List[dict]) -> pd.DataFrame:
-    rows = []
-    for a in raw_artists:
-        rows.append({
-            "id": a["id"],
-            "followers": float((a.get("followers") or {}).get("total") or 0),
-            "genres": a.get("genres") or [],
-            "name": a.get("name", ""),
-            "popularity": a.get("popularity", 0),
-        })
-
-    if not rows:
-        return pd.DataFrame(columns=ARTISTS_OUT_COLUMNS)
-
-    return pd.DataFrame(rows).drop_duplicates(subset=["id"]).reset_index(drop=True)[ARTISTS_OUT_COLUMNS]
-
-
-def _load_existing_track_ids(path: Path) -> set:
-    if not path.exists():
-        return set()
-    df = pd.read_csv(path, usecols=["id"], dtype=str)
-    return set(df["id"].dropna())
-
-
-def _load_existing_artists_min(path: Path) -> pd.DataFrame:
-    if not path.exists():
-        return pd.DataFrame(columns=["id", "genres"])
-    return pd.read_csv(path, usecols=["id", "genres"], dtype=str)
-
-
-def _flag_invisible_tracks(
-    new_tracks: pd.DataFrame,
-    fresh_artists: pd.DataFrame,
-    existing_artists_min: pd.DataFrame,
-) -> pd.DataFrame:
-    """
-    Flags tracks whose artists resolve to zero genres - DataStore silently drops
-    these on load (see app/services/data_store.py), so surface it instead of
-    letting it happen invisibly after apply.
-    """
-    if new_tracks.empty:
-        out = new_tracks.copy()
-        out["invisible"] = pd.Series(dtype=bool)
-        return out
-
-    combined = pd.concat(
-        [existing_artists_min[["id", "genres"]], fresh_artists[["id", "genres"]]],
-        ignore_index=True,
-    )
-    artist_to_genres = build_artist_genre_lookup(combined, artist_id_col="id", genres_col="genres")
-    enriched = enrich_tracks_with_genres(new_tracks, artist_to_genres, track_artist_ids_col="id_artists")
-
-    out = new_tracks.copy()
-    out["invisible"] = enriched["genres_list"].apply(lambda gs: len(gs) == 0)
-    return out
-
-
-def _df_to_json_records(df: pd.DataFrame) -> List[dict]:
-    """pandas' own to_json handles numpy dtypes + NaN-to-null correctly, unlike a
-    plain .to_dict(orient='records') passed straight to flask.jsonify."""
-    if df.empty:
-        return []
-    return json.loads(df.to_json(orient="records"))
-
-
-# ----------------------------
-# Apply (archive merge) helpers
-# ----------------------------
-def _backup_archive() -> Path:
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    dest = BACKUPS_DIR / ts
-    dest.mkdir(parents=True, exist_ok=True)
-
-    if TRACKS_ARCHIVE_PATH.exists():
-        shutil.copy2(TRACKS_ARCHIVE_PATH, dest / "tracks.csv")
-    if ARTISTS_ARCHIVE_PATH.exists():
-        shutil.copy2(ARTISTS_ARCHIVE_PATH, dest / "artists.csv")
-
-    return dest
-
-
-def _apply_new_tracks(selected_tracks: List[dict]) -> Tuple[int, int]:
-    existing = (
-        pd.read_csv(TRACKS_ARCHIVE_PATH, dtype=str)
-        if TRACKS_ARCHIVE_PATH.exists()
-        else pd.DataFrame(columns=TRACKS_OUT_COLUMNS)
-    )
-    before = len(existing)
-
-    if not selected_tracks:
-        return before, before
-
-    new_df = pd.DataFrame(selected_tracks).drop(columns=["invisible"], errors="ignore")
-
-    for col in ("artists", "id_artists"):
-        if col in new_df.columns:
-            new_df[col] = new_df[col].apply(lambda v: str(v) if isinstance(v, list) else v)
-
-    for c in TRACKS_OUT_COLUMNS:
-        if c not in new_df.columns:
-            new_df[c] = None
-    new_df = new_df[TRACKS_OUT_COLUMNS]
-
-    merged = pd.concat([existing, new_df], ignore_index=True)
-    sort_key = pd.to_numeric(merged["popularity"], errors="coerce").fillna(0)
-    merged = merged.assign(_pop_sort=sort_key).sort_values("_pop_sort", ascending=False)
-    merged = merged.drop(columns=["_pop_sort"]).drop_duplicates(subset=["id"], keep="first")
-    merged = merged.reset_index(drop=True)
-
-    merged.to_csv(TRACKS_ARCHIVE_PATH, index=False)
-    return before, len(merged)
-
-
-def _apply_new_artists(selected_artists: List[dict]) -> Tuple[int, int]:
-    existing = (
-        pd.read_csv(ARTISTS_ARCHIVE_PATH, dtype=str)
-        if ARTISTS_ARCHIVE_PATH.exists()
-        else pd.DataFrame(columns=ARTISTS_OUT_COLUMNS)
-    )
-    before = len(existing)
-
-    if not selected_artists:
-        return before, before
-
-    new_df = pd.DataFrame(selected_artists)
-    if "genres" in new_df.columns:
-        new_df["genres"] = new_df["genres"].apply(lambda v: str(v) if isinstance(v, list) else v)
-
-    for c in ARTISTS_OUT_COLUMNS:
-        if c not in new_df.columns:
-            new_df[c] = None
-    new_df = new_df[ARTISTS_OUT_COLUMNS]
-
-    merged_raw = pd.concat([existing, new_df], ignore_index=True)
-    merged = deduplicate_artists_by_id(merged_raw)
-
-    merged.to_csv(ARTISTS_ARCHIVE_PATH, index=False)
-    return before, len(merged)
-
-
-# ----------------------------
-# Routes
-# ----------------------------
-@bp.get("/")
-def index():
-    return render_template("extender/index.html")
-
-
-@bp.post("/api/fetch")
-def api_fetch():
-    payload = request.get_json(force=True) or {}
-    token = (payload.get("token") or "").strip()
-    include_all_playlists = bool(payload.get("include_all_playlists", False))
-
-    if not token:
-        return jsonify({"ok": False, "error": "Token mancante"}), 400
-
+def _start(fn):
     try:
-        me = _fetch_me(token)
-        user_id = me.get("id")
+        return jsonify({"ok": True, "job_id": _jobs().start(fn)}), 202
+    except JobBusy as e:
+        return _error(str(e), 409)
 
-        playlists = _fetch_playlists(token, user_id, include_all=include_all_playlists)
 
-        raw_tracks: List[dict] = []
-        seen_ids = set()
+def _str_list(value) -> list:
+    return [str(v).strip() for v in value if str(v).strip()] if isinstance(value, list) else []
 
-        def _add_track(t: dict) -> None:
-            if t["id"] not in seen_ids:
-                seen_ids.add(t["id"])
-                raw_tracks.append(t)
 
-        for p in playlists:
-            for t in _fetch_playlist_tracks(token, p["id"]):
-                _add_track(t)
-
-        track_ids = [t["id"] for t in raw_tracks]
-        features_df, features_warning = _fetch_audio_features(token, track_ids)
-        tracks_out = _build_tracks_out(raw_tracks, features_df)
-
-        artist_ids = sorted({
-            a.get("id")
-            for t in raw_tracks
-            for a in (t.get("artists") or [])
-            if a.get("id")
-        })
-        raw_artists = _fetch_artists(token, artist_ids)
-        artists_out = _build_artists_out(raw_artists)
-
-    except requests.HTTPError as e:
-        return jsonify({"ok": False, "error": f"Spotify API error: {e}"}), 502
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
-
-    existing_track_ids = _load_existing_track_ids(TRACKS_ARCHIVE_PATH)
-    existing_artists_min = _load_existing_artists_min(ARTISTS_ARCHIVE_PATH)
-    existing_artist_ids = set(existing_artists_min["id"].dropna())
-
-    tracks_fetched = len(tracks_out)
-    new_tracks = tracks_out[~tracks_out["id"].isin(existing_track_ids)].reset_index(drop=True)
-    new_tracks = _flag_invisible_tracks(new_tracks, artists_out, existing_artists_min)
-
-    artists_fetched = len(artists_out)
-    new_artists = artists_out[~artists_out["id"].isin(existing_artist_ids)].reset_index(drop=True)
-    new_artists = new_artists.sort_values(
-        by="name", key=lambda s: s.str.lower(), kind="stable"
-    ).reset_index(drop=True)
-
-    summary = {
-        "playlists": len(playlists),
-        "tracks_fetched": tracks_fetched,
-        "tracks_new": len(new_tracks),
-        "tracks_skipped_existing": tracks_fetched - len(new_tracks),
-        "artists_fetched": artists_fetched,
-        "artists_new": len(new_artists),
-        "artists_skipped_existing": artists_fetched - len(new_artists),
-        "invisible_count": int(new_tracks["invisible"].sum()) if len(new_tracks) else 0,
-        "audio_features_warning": features_warning,
+def _batches_payload() -> dict:
+    ext_dir = _service().ext_dir
+    return {
+        "batches": list_batches(ext_dir)[::-1],
+        "needs_reload": active_batch_ids(ext_dir) != current_app.config["DATASTORE"].extension_ids,
+        "dataset_tracks": len(current_app.config["DATASTORE"].get_df()),
     }
 
-    return jsonify({
-        "ok": True,
-        "new_tracks": _df_to_json_records(new_tracks),
-        "new_artists": _df_to_json_records(new_artists),
-        "summary": summary,
-    })
+
+@bp.get("/")
+def index():
+    return render_template("extender/index.html", catalog_available=_service().catalog.available())
+
+
+@bp.post("/api/playlists")
+def api_playlists():
+    token = str((request.get_json(silent=True) or {}).get("token") or "").strip()
+    if not token:
+        return _error("Collega prima l'account Spotify.")
+    try:
+        return jsonify({"ok": True, "playlists": SpotifyClient(token).playlists()})
+    except SpotifyError as e:
+        return _error(str(e), 401 if e.status == 401 else 502)
+
+
+@bp.post("/api/preview/spotify")
+def api_preview_spotify():
+    payload = request.get_json(silent=True) or {}
+    token = str(payload.get("token") or "").strip()
+    if not token:
+        return _error("Collega prima l'account Spotify.")
+
+    ids = []
+    for value in _str_list(payload.get("playlists")):
+        pid = parse_playlist_id(value)
+        if not pid:
+            return _error(f"Link di playlist non valido: {value}")
+        ids.append(pid)
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        return _error("Seleziona almeno una playlist.")
+
+    use_reccobeats = payload.get("use_reccobeats", True) is True
+    service, store = _service(), current_app.config["DATASTORE"]
+    return _start(lambda progress: service.preview_playlists(
+        store, SpotifyClient(token), ids, progress, use_reccobeats))
+
+
+@bp.post("/api/preview/catalog")
+def api_preview_catalog():
+    payload = request.get_json(silent=True) or {}
+    try:
+        def number(name, default=None):
+            value = payload.get(name)
+            return default if value in (None, "") else int(value)
+
+        filters = {
+            "genres": _str_list(payload.get("genres")),
+            "artists": _str_list(payload.get("artists")),
+            "year_from": number("year_from"),
+            "year_to": number("year_to"),
+            "min_popularity": max(0, min(number("min_popularity", 40), 100)),
+            "limit": number("limit", 500),
+        }
+    except (TypeError, ValueError):
+        return _error("Anni, popolarità e numero di tracce devono essere numeri interi.")
+    if filters["year_from"] and filters["year_to"] and filters["year_from"] > filters["year_to"]:
+        return _error("L'anno iniziale è successivo a quello finale.")
+
+    service, store = _service(), current_app.config["DATASTORE"]
+    return _start(lambda progress: service.preview_catalog(store, filters, progress))
+
+
+@bp.post("/api/preview/csv")
+def api_preview_csv():
+    file = request.files.get("file")
+    if file is None or not file.filename:
+        return _error("Scegli un file CSV.")
+    data = file.read(MAX_CSV_BYTES + 1)
+    if len(data) > MAX_CSV_BYTES:
+        return _error("File troppo grande: esporta una playlist alla volta.", 413)
+    try:
+        found = exportify.read_csv(data)
+    except exportify.ExportifyError as e:
+        return _error(str(e))
+    if found.empty:
+        return _error("Il CSV non contiene brani Spotify.")
+
+    name = file.filename.replace("\\", "/").rsplit("/", 1)[-1][:80]
+    service, store = _service(), current_app.config["DATASTORE"]
+    return _start(lambda progress: service.preview_csv(store, found, name, progress))
+
+
+@bp.get("/api/jobs/<job_id>")
+def api_job(job_id: str):
+    job = _jobs().get(job_id)
+    if job is None:
+        return _error("Operazione non più disponibile: rilanciala.", 404)
+    out = {"ok": True, "status": job["status"], "progress": job["progress"], "error": job["error"]}
+    if job["status"] == "done" and isinstance(job["result"], dict) and "tracks" in job["result"]:
+        out["preview"] = _service().preview_json(job["result"])
+    return jsonify(out)
 
 
 @bp.post("/api/apply")
 def api_apply():
-    payload = request.get_json(force=True) or {}
-    sel_tracks = payload.get("tracks") or []
-    sel_artists = payload.get("artists") or []
+    payload = request.get_json(silent=True) or {}
+    job = _jobs().get(str(payload.get("job_id") or ""))
+    if job is None or not isinstance(job["result"], dict):
+        return _error("Ricerca non più disponibile: rilanciala.", 404)
+    if job.get("applied"):
+        return _error("Questa ricerca è già stata aggiunta al dataset.", 409)
 
-    if not isinstance(sel_tracks, list) or not isinstance(sel_artists, list):
-        return jsonify({"ok": False, "error": "tracks/artists devono essere liste"}), 400
-
-    if not sel_tracks and not sel_artists:
-        return jsonify({"ok": False, "error": "Nessuna riga selezionata"}), 400
+    track_ids = _str_list(payload.get("track_ids"))
+    if not track_ids:
+        return _error("Seleziona almeno una traccia.")
+    genres = payload.get("genres")
+    genres = {str(k): _str_list(v) for k, v in genres.items()} if isinstance(genres, dict) else {}
 
     try:
-        backup_dir = _backup_archive()
-        tracks_before, tracks_after = _apply_new_tracks(sel_tracks)
-        artists_before, artists_after = _apply_new_artists(sel_artists)
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
+        result = _service().apply(job["result"], track_ids, genres)
+    except ValueError as e:
+        return _error(str(e))
+    job["applied"] = True
+    return jsonify({"ok": True, **result, **_batches_payload()})
 
-    return jsonify({
-        "ok": True,
-        "tracks_before": tracks_before,
-        "tracks_after": tracks_after,
-        "artists_before": artists_before,
-        "artists_after": artists_after,
-        "backup_dir": str(backup_dir),
-    })
+
+@bp.get("/api/batches")
+def api_batches():
+    return jsonify({"ok": True, **_batches_payload()})
+
+
+@bp.post("/api/batches/<batch_id>")
+def api_batch_toggle(batch_id: str):
+    active = (request.get_json(silent=True) or {}).get("active")
+    if not isinstance(active, bool):
+        return _error("Valore 'active' mancante.")
+    try:
+        set_batch_active(_service().ext_dir, batch_id, active)
+    except KeyError:
+        return _error("Estensione non trovata.", 404)
+    return jsonify({"ok": True, **_batches_payload()})
+
+
+@bp.post("/api/reload")
+def api_reload():
+    from app import load_core_services
+
+    app = current_app._get_current_object()
+
+    def run(progress):
+        progress("Ricarico il dataset…")
+        load_core_services(app)
+
+    return _start(run)

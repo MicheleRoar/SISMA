@@ -1,271 +1,278 @@
 // app/static/js/extender.js
 (function () {
-  const tokenInput = document.getElementById("extenderToken");
-  const includeAllPlaylistsInput = document.getElementById("extenderIncludeAllPlaylists");
-  const btnFetch = document.getElementById("btnExtenderFetch");
-  const fetchStatus = document.getElementById("extenderFetchStatus");
-  const summaryBox = document.getElementById("extenderSummary");
-
-  const resultsSection = document.getElementById("extenderResults");
-  const tracksBody = document.getElementById("extenderTracksBody");
-  const artistsBody = document.getElementById("extenderArtistsBody");
-  const tracksCountEl = document.getElementById("extenderTracksCount");
-  const artistsCountEl = document.getElementById("extenderArtistsCount");
-  const tracksSelectAll = document.getElementById("extenderTracksSelectAll");
-  const artistsSelectAll = document.getElementById("extenderArtistsSelectAll");
-
-  const btnApply = document.getElementById("btnExtenderApply");
-  const applyStatus = document.getElementById("extenderApplyStatus");
-
-  if (!btnFetch) return;
-
-  // Keep the full row objects (as returned by /api/fetch) keyed by id,
-  // so "Apply" can resend exactly what the backend needs without re-fetching.
-  let tracksById = {};
-  let artistsById = {};
-
-  function setStatus(el, text, kind) {
-    if (!el) return;
-    el.textContent = text || "";
-    el.className = "extender-status" + (kind ? ` extender-status-${kind}` : "");
+  // Spotify redirects to 127.0.0.1, and localStorage (session, PKCE) is per host.
+  if (window.location.hostname === "localhost") {
+    window.location.hostname = "127.0.0.1";
+    return;
   }
 
+  const $ = (id) => document.getElementById(id);
+  const status = $("extStatus");
+
+  let jobId = null;
+  let tracks = [];
+  let busy = false;
+
+  // ---------- helpers ----------
   function escapeHtml(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => (
       { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
     ));
   }
 
-  function joinList(v) {
-    if (Array.isArray(v)) return v.join(", ");
-    return v == null ? "" : String(v);
+  const splitList = (raw) => String(raw || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const show = (el, visible) => el.classList.toggle("is-hidden", !visible);
+
+  function setStatus(text, kind) {
+    status.textContent = text || "";
+    status.className = "extender-status" + (kind ? ` extender-status-${kind}` : "");
   }
 
-  function parseGenresInput(raw) {
-    return String(raw || "")
-      .split(",")
-      .map((g) => g.trim())
-      .filter((g) => g.length > 0);
-  }
-
-  function renderTracksTable(rows) {
-    tracksById = {};
-    tracksCountEl.textContent = String(rows.length);
-
-    if (!rows.length) {
-      tracksBody.innerHTML = `<tr class="extender-empty-row"><td colspan="6">Nessuna traccia nuova trovata.</td></tr>`;
-      return;
-    }
-
-    const html = rows.map((t) => {
-      tracksById[t.id] = t;
-      const invisible = !!t.invisible;
-      const note = invisible
-        ? `<span class="extender-badge extender-badge-warn" title="Nessun genere trovato per gli artisti: la traccia non comparirà in SISMA finché non avrà un genere.">⚠ nessun genere</span>`
-        : "";
-
-      return `
-        <tr data-id="${escapeHtml(t.id)}" data-kind="track">
-          <td class="col-check"><input type="checkbox" class="extender-row-check" ${invisible ? "" : "checked"} /></td>
-          <td>${escapeHtml(t.name)}</td>
-          <td>${escapeHtml(joinList(t.artists))}</td>
-          <td>${escapeHtml(t.release_date)}</td>
-          <td>${escapeHtml(t.popularity)}</td>
-          <td>${note}</td>
-        </tr>
-      `;
-    }).join("");
-
-    tracksBody.innerHTML = html;
-  }
-
-  function renderArtistsTable(rows) {
-    artistsById = {};
-    artistsCountEl.textContent = String(rows.length);
-
-    if (!rows.length) {
-      artistsBody.innerHTML = `<tr class="extender-empty-row"><td colspan="5">Nessun artista nuovo trovato.</td></tr>`;
-      return;
-    }
-
-    const html = rows.map((a) => {
-      artistsById[a.id] = a;
-      const hasGenres = Array.isArray(a.genres) && a.genres.length > 0;
-      return `
-        <tr data-id="${escapeHtml(a.id)}" data-kind="artist">
-          <td class="col-check"><input type="checkbox" class="extender-row-check" checked /></td>
-          <td>${escapeHtml(a.name)}</td>
-          <td>
-            <input
-              type="text"
-              class="extender-genre-input ${hasGenres ? "" : "extender-genre-input-empty"}"
-              value="${escapeHtml(joinList(a.genres))}"
-              placeholder="nessun genere - aggiungine uno"
-            />
-          </td>
-          <td>${escapeHtml(a.popularity)}</td>
-          <td>${escapeHtml(Math.round(a.followers || 0))}</td>
-        </tr>
-      `;
-    }).join("");
-
-    artistsBody.innerHTML = html;
-  }
-
-  function renderSummary(summary) {
-    const parts = [
-      `Playlist trovate: <strong>${summary.playlists}</strong>`,
-      `Tracce trovate: <strong>${summary.tracks_fetched}</strong> (${summary.tracks_skipped_existing} già presenti, ${summary.tracks_new} nuove)`,
-      `Artisti trovati: <strong>${summary.artists_fetched}</strong> (${summary.artists_skipped_existing} già presenti, ${summary.artists_new} nuovi)`,
-    ];
-
-    if (summary.invisible_count) {
-      parts.push(`<span class="extender-badge extender-badge-warn">${summary.invisible_count} nuove tracce senza genere (non visibili in SISMA finché non hanno un genere)</span>`);
-    }
-
-    if (summary.audio_features_warning) {
-      parts.push(`<span class="extender-badge extender-badge-warn">${escapeHtml(summary.audio_features_warning)}</span>`);
-    }
-
-    summaryBox.innerHTML = parts.join("<br/>");
-    summaryBox.classList.remove("is-hidden");
-  }
-
-  async function doFetch() {
-    const token = (tokenInput.value || "").trim();
-    if (!token) {
-      setStatus(fetchStatus, "Incolla un token prima di continuare.", "error");
-      return;
-    }
-
-    btnFetch.disabled = true;
-    btnApply.disabled = true;
-    setStatus(fetchStatus, "Fetching da Spotify...");
-    summaryBox.classList.add("is-hidden");
-    resultsSection.classList.add("is-hidden");
-
-    try {
-      const res = await fetch("/extender/api/fetch", {
-        method: "POST",
+  async function api(path, body) {
+    const res = await fetch(`/extender/api/${path}`, body === undefined ? {} : {
+      method: "POST",
+      ...(body instanceof FormData ? { body } : {
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          token,
-          include_all_playlists: includeAllPlaylistsInput ? includeAllPlaylistsInput.checked : false,
-        }),
-      });
+        body: JSON.stringify(body),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || `HTTP ${res.status}`);
-      }
+  async function runJob(path, body) {
+    const { job_id } = await api(path, body);
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 700));
+      const job = await api(`jobs/${job_id}`);
+      if (job.status === "error") throw new Error(job.error);
+      if (job.status === "done") return { id: job_id, preview: job.preview };
+      setStatus(job.progress || "In corso…");
+    }
+  }
 
-      renderTracksTable(data.new_tracks || []);
-      renderArtistsTable(data.new_artists || []);
-      renderSummary(data.summary || {});
-
-      resultsSection.classList.remove("is-hidden");
-      setStatus(fetchStatus, "Fatto.", "ok");
-      btnApply.disabled = false;
+  // Runs one action at a time, with buttons disabled and errors shown.
+  async function guarded(fn) {
+    if (busy) return;
+    busy = true;
+    const buttons = [...document.querySelectorAll(".extender-btn")];
+    buttons.forEach((b) => { b.disabled = true; });
+    try {
+      await fn();
     } catch (e) {
       console.error(e);
-      setStatus(fetchStatus, `Errore: ${e.message || e}`, "error");
+      setStatus(`Errore: ${e.message || e}`, "error");
     } finally {
-      btnFetch.disabled = false;
+      busy = false;
+      buttons.forEach((b) => { b.disabled = false; });
+      updateSelection();
     }
   }
 
-  function bindSelectAll(selectAllEl, tbody) {
-    if (!selectAllEl) return;
-    selectAllEl.addEventListener("change", () => {
-      tbody.querySelectorAll(".extender-row-check").forEach((cb) => {
-        cb.checked = selectAllEl.checked;
-      });
-    });
-  }
-
-  bindSelectAll(tracksSelectAll, tracksBody);
-  bindSelectAll(artistsSelectAll, artistsBody);
-
-  document.querySelectorAll("[data-select]").forEach((btn) => {
+  // ---------- sources ----------
+  document.querySelectorAll("[data-source]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const kind = btn.dataset.select;
-      const mode = btn.dataset.mode;
-      const tbody = kind === "tracks" ? tracksBody : artistsBody;
-      tbody.querySelectorAll(".extender-row-check").forEach((cb) => {
-        cb.checked = (mode === "all");
+      document.querySelectorAll("[data-source]").forEach((b) => {
+        b.classList.toggle("is-active", b === btn);
+        b.setAttribute("aria-selected", String(b === btn));
       });
+      document.querySelectorAll("[data-panel]").forEach((p) => show(p, p.dataset.panel === btn.dataset.source));
+      if (btn.dataset.source === "spotify") loadPlaylists();
     });
   });
 
-  function collectSelected(tbody, byId) {
-    const out = [];
-    tbody.querySelectorAll("tr[data-id]").forEach((tr) => {
-      const cb = tr.querySelector(".extender-row-check");
-      if (cb && cb.checked) {
-        const row = byId[tr.dataset.id];
-        if (row) out.push(row);
-      }
+  async function search(path, body) {
+    await guarded(async () => {
+      show($("extResults"), false);
+      jobId = null;
+      setStatus("Avvio la ricerca…");
+      const job = await runJob(path, body);
+      jobId = job.id;
+      renderPreview(job.preview);
+      setStatus("Ricerca completata: controlla le tracce e aggiungile.", "ok");
     });
-    return out;
   }
 
-  function collectSelectedArtists(tbody, byId) {
-    const out = [];
-    tbody.querySelectorAll("tr[data-id]").forEach((tr) => {
-      const cb = tr.querySelector(".extender-row-check");
-      if (!cb || !cb.checked) return;
+  $("extCatalogForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    search("preview/catalog", { ...f, genres: splitList(f.genres), artists: splitList(f.artists) });
+  });
 
-      const row = byId[tr.dataset.id];
-      if (!row) return;
+  $("extCsvForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    search("preview/csv", new FormData(e.target));
+  });
 
-      // genres may have been edited/added by hand since the fetch, so read
-      // the live input value rather than the original fetched row.
-      const genreInput = tr.querySelector(".extender-genre-input");
-      const genres = genreInput ? parseGenresInput(genreInput.value) : row.genres;
+  function loadPlaylists() {
+    const token = window.sismaSpotify.getReadToken();
+    show($("extSpotifyConnect"), !token);
+    show($("extSpotifyBox"), !!token);
+    if (!token || $("extPlaylists").childElementCount) return;
 
-      out.push({ ...row, genres });
+    guarded(async () => {
+      setStatus("Leggo le tue playlist…");
+      const { playlists } = await api("playlists", { token });
+      $("extPlaylists").innerHTML = playlists.map((p) => `
+        <label>
+          <input type="checkbox" value="${escapeHtml(p.id)}" />
+          <span>${escapeHtml(p.name)}
+            <small>${p.total == null ? "" : `${escapeHtml(p.total)} tracce`}${p.mine ? "" : ` · di ${escapeHtml(p.owner)}`}</small>
+          </span>
+        </label>`).join("") || "<p>Nessuna playlist trovata.</p>";
+      setStatus("");
     });
-    return out;
   }
 
-  async function doApply() {
-    const selectedTracks = collectSelected(tracksBody, tracksById);
-    const selectedArtists = collectSelectedArtists(artistsBody, artistsById);
+  $("extSpotifyConnect").addEventListener("click", () => guarded(async () => {
+    sessionStorage.setItem("sisma_return_url", `${window.location.origin}/extender/#spotify`);
+    await window.sismaSpotify.login();
+  }));
 
-    if (!selectedTracks.length && !selectedArtists.length) {
-      setStatus(applyStatus, "Seleziona almeno una riga.", "error");
+  $("extPlaylistsToggle").addEventListener("click", () => {
+    const boxes = [...$("extPlaylists").querySelectorAll("input")];
+    const all = boxes.every((b) => b.checked);
+    boxes.forEach((b) => { b.checked = !all; });
+  });
+
+  $("extSpotifyFetch").addEventListener("click", () => {
+    const token = window.sismaSpotify.getReadToken();
+    if (!token) {
+      loadPlaylists();
+      setStatus("Sessione Spotify scaduta: ricollega l'account.", "error");
       return;
     }
+    const playlists = [...$("extPlaylists").querySelectorAll("input:checked")].map((b) => b.value);
+    const url = $("extPlaylistUrl").value.trim();
+    if (url) playlists.push(url);
+    search("preview/spotify", { token, playlists, use_reccobeats: $("extUseReccobeats").checked });
+  });
 
-    btnApply.disabled = true;
-    setStatus(applyStatus, "Applico al dataset...");
-
-    try {
-      const res = await fetch("/extender/api/apply", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tracks: selectedTracks, artists: selectedArtists }),
-      });
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || `HTTP ${res.status}`);
-      }
-
-      setStatus(
-        applyStatus,
-        `Fatto — tracce: ${data.tracks_before} → ${data.tracks_after}, ` +
-        `artisti: ${data.artists_before} → ${data.artists_after}. ` +
-        `Backup in ${data.backup_dir}. Riavvia l'app (python run.py) per vedere i nuovi dati in Discovery/Planner.`,
-        "ok"
-      );
-    } catch (e) {
-      console.error(e);
-      setStatus(applyStatus, `Errore: ${e.message || e}`, "error");
-      btnApply.disabled = false;
-    }
+  // ---------- preview ----------
+  function manualGenres() {
+    const out = {};
+    $("extArtistsBody").querySelectorAll("input").forEach((i) => {
+      const genres = splitList(i.value);
+      if (genres.length) out[i.dataset.artist] = genres;
+    });
+    return out;
   }
 
-  btnFetch.addEventListener("click", doFetch);
-  btnApply.addEventListener("click", doApply);
+  function renderPreview(p) {
+    tracks = p.tracks;
+    const s = p.summary;
+    const lines = [];
+    if (s.read != null) lines.push(`Lette <strong>${s.read}</strong> tracce, ${s.present} già nel dataset`);
+    lines.push(`<strong>${s.new}</strong> tracce nuove`);
+    if (s.duplicates) lines.push(`${s.duplicates} doppioni esclusi (stesso brano e artista, altra edizione)`);
+    if (s.missing) lines.push(`${s.missing} escluse perché senza audio features`);
+    if (s.reccobeats) lines.push(`${s.reccobeats} con features di ReccoBeats`);
+    if (s.warning) lines.push(`<span class="extender-badge extender-badge-warn">${escapeHtml(s.warning)}</span>`);
+    if (s.playlists_failed) lines.push(`<span class="extender-badge extender-badge-warn">${s.playlists_failed} playlist non leggibili</span>`);
+    $("extSummary").innerHTML = lines.join(" · ");
+
+    $("extTracksBody").innerHTML = tracks.map((t, i) => `
+      <tr data-i="${i}">
+        <td class="col-check"><input type="checkbox" aria-label="Seleziona ${escapeHtml(t.name)}" ${t.genres.length && !t.speech ? "checked" : ""} /></td>
+        <td>${escapeHtml(t.name)}${t.speech ? ' <span class="extender-badge extender-badge-warn">parlato</span>' : ""}${t.features_source === "reccobeats" ? ' <span class="extender-badge extender-badge-info" title="Audio features stimate da ReccoBeats, non da Spotify">ReccoBeats</span>' : ""}</td>
+        <td>${escapeHtml(t.artists.join(", "))}</td>
+        <td data-genres></td>
+        <td>${escapeHtml(t.release_date)}</td>
+        <td>${t.popularity}</td><td>${t.tempo}</td><td>${t.energy}</td><td>${t.valence}</td>
+      </tr>`).join("") || `<tr class="extender-empty-row"><td colspan="9">Nessuna traccia nuova.</td></tr>`;
+
+    $("extArtistsBody").innerHTML = p.artists_without_genres.map((a) => `
+      <tr><td>${escapeHtml(a.name)}</td>
+      <td><input type="text" class="extender-genre-input" data-artist="${escapeHtml(a.id)}" aria-label="Generi di ${escapeHtml(a.name)}" /></td></tr>`).join("");
+    show($("extArtistsBlock"), p.artists_without_genres.length > 0);
+
+    $("extMissing").innerHTML = p.missing.map((m) => `<li>${escapeHtml(m.artists.join(", "))} – ${escapeHtml(m.name)}</li>`).join("");
+    show($("extMissingBlock"), p.missing.length > 0);
+
+    refreshGenres();
+    show($("extResults"), true);
+  }
+
+  // Tracks without genres stay disabled until one of their artists gets one.
+  function refreshGenres() {
+    const manual = manualGenres();
+    $("extTracksBody").querySelectorAll("tr[data-i]").forEach((tr) => {
+      const t = tracks[tr.dataset.i];
+      const genres = t.genres.length ? t.genres : t.id_artists.flatMap((a) => manual[a] || []);
+      const cb = tr.querySelector("input");
+      if (!genres.length) cb.checked = false;
+      else if (cb.disabled && !t.speech) cb.checked = true;
+      cb.disabled = !genres.length;
+      tr.classList.toggle("is-blocked", !genres.length);
+      tr.querySelector("[data-genres]").textContent = genres.join(", ") || "nessun genere";
+    });
+    updateSelection();
+  }
+
+  const selectedRows = () => [...$("extTracksBody").querySelectorAll("tr[data-i]")].filter((tr) => tr.querySelector("input").checked);
+
+  function updateSelection() {
+    const n = selectedRows().length;
+    $("extSelected").textContent = n;
+    $("extTotal").textContent = tracks.length;
+    $("extApply").disabled = busy || !jobId || !n;
+  }
+
+  $("extArtistsBody").addEventListener("change", refreshGenres);
+  $("extTracksBody").addEventListener("change", updateSelection);
+  document.querySelectorAll("[data-select]").forEach((btn) => btn.addEventListener("click", () => {
+    $("extTracksBody").querySelectorAll("input:not(:disabled)").forEach((cb) => { cb.checked = btn.dataset.select === "all"; });
+    updateSelection();
+  }));
+
+  $("extApply").addEventListener("click", () => guarded(async () => {
+    const data = await api("apply", {
+      job_id: jobId,
+      track_ids: selectedRows().map((tr) => tracks[tr.dataset.i].id),
+      genres: manualGenres(),
+    });
+    jobId = null;
+    show($("extResults"), false);
+    renderBatches(data);
+    setStatus(`Aggiunte ${data.batch.tracks} tracce. Premi "Ricarica il dataset" per usarle in Discovery e Planner.`, "ok");
+  }));
+
+  // ---------- batches ----------
+  function renderBatches(data) {
+    $("extDatasetCount").textContent = data.dataset_tracks.toLocaleString("it");
+    show($("extReload"), data.needs_reload);
+    $("extBatches").innerHTML = data.batches.length ? `
+      <div class="extender-table-wrap"><table class="extender-table">
+        <thead><tr><th>Data</th><th>Sorgente</th><th>Tracce</th><th>Stato</th><th></th></tr></thead>
+        <tbody>${data.batches.map((b) => `
+          <tr class="${b.active ? "" : "is-blocked"}">
+            <td>${escapeHtml(b.created_at.replace("T", " "))}</td>
+            <td>${escapeHtml(b.source)}</td>
+            <td>${b.tracks}</td>
+            <td>${b.active ? "Attiva" : "Disattivata"}</td>
+            <td><button class="link" type="button" data-batch="${escapeHtml(b.id)}" data-active="${!b.active}">${b.active ? "Disattiva" : "Riattiva"}</button></td>
+          </tr>`).join("")}</tbody>
+      </table></div>` : `<p class="extender-hint">Ancora nessuna estensione.</p>`;
+  }
+
+  $("extBatches").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-batch]");
+    if (!btn) return;
+    guarded(async () => {
+      renderBatches(await api(`batches/${btn.dataset.batch}`, { active: btn.dataset.active === "true" }));
+      setStatus('Fatto. Premi "Ricarica il dataset" per applicare la modifica.', "ok");
+    });
+  });
+
+  $("extReload").addEventListener("click", () => guarded(async () => {
+    await runJob("reload", {});
+    renderBatches(await api("batches"));
+    setStatus("Dataset ricaricato: Discovery e Planner usano già i nuovi dati.", "ok");
+  }));
+
+  // ---------- init ----------
+  updateSelection();
+  api("batches").then(renderBatches).catch((e) => setStatus(`Errore: ${e.message}`, "error"));
+  if (window.location.hash === "#spotify") document.querySelector('[data-source="spotify"]').click();
 })();

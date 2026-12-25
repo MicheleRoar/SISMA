@@ -13,44 +13,101 @@
   margin:4px 0 12px;
 }
 
-.extender-token-row{
-  display:flex;
-  gap:10px;
-  align-items:center;
+.extender-btn{
+  /* .btn (styles.css) sets width:100% */
+  width:auto;
+  align-self:flex-start;
+  white-space:nowrap;
 }
 
-.extender-token-row input[type="password"]{
-  flex:1 1 auto;
+.extender-sources{
+  display:flex;
+  gap:8px;
+  margin-bottom:14px;
+}
+
+.extender-source{
+  padding:8px 14px;
+  border:1px solid rgba(15,23,42,0.14);
+  border-radius:999px;
+  background:#fff;
+  color:#475569;
+  font-size:12px;
+  font-weight:800;
+  cursor:pointer;
+}
+
+.extender-source.is-active{
+  background:#0f172a;
+  color:#fff;
+}
+
+.extender-panel{
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+}
+
+.extender-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));
+  gap:12px;
+}
+
+.extender-grid label,
+.extender-field{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  font-size:12px;
+  font-weight:700;
+  color:#475569;
+}
+
+.extender-grid input,
+.extender-field input:not([type="file"]){
+  width:100%;
   height:38px;
+  box-sizing:border-box;
   border-radius:10px;
   border:1px solid rgba(15,23,42,0.14);
   padding:0 12px;
   font-size:13px;
 }
 
-.extender-token-row .btn{
-  /* .btn (styles.css) sets width:100%, which fights the flex layout here */
-  width:auto;
-  flex:0 0 auto;
-  white-space:nowrap;
+#extSpotifyBox{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
 }
 
-.extender-options-row{
-  display:flex;
-  gap:22px;
-  margin-top:10px;
-  flex-wrap:wrap;
+.extender-playlists{
+  max-height:260px;
+  overflow:auto;
+  border:1px solid rgba(15,23,42,0.08);
+  border-radius:14px;
+  padding:8px 12px;
 }
 
-.extender-option{
+.extender-playlists label{
   display:flex;
+  gap:8px;
   align-items:center;
-  gap:6px;
-  font-size:12px;
-  font-weight:700;
-  color:#475569;
+  padding:5px 0;
+  font-size:13px;
   cursor:pointer;
 }
+
+.extender-playlists small{ color:#64748b; }
+
+.extender-missing{
+  max-height:200px;
+  overflow:auto;
+  font-size:12px;
+  color:#475569;
+}
+
+.extender-table tr.is-blocked td{ color:#94a3b8; }
 
 .extender-status{
   margin-top:10px;
@@ -81,6 +138,20 @@
 .extender-badge-warn{
   background:rgba(217,119,6,0.12);
   color:#b45309;
+}
+
+.extender-badge-info{
+  background:rgba(37,99,235,0.10);
+  color:#1d4ed8;
+}
+
+.extender-option{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:12px;
+  color:#475569;
+  cursor:pointer;
 }
 
 .extender-results-card{
@@ -172,22 +243,11 @@
   background:#fff;
 }
 
-.extender-genre-input-empty{
-  border-color:rgba(217,119,6,0.45);
-  background:rgba(217,119,6,0.06);
-}
-
 .extender-empty-row td{
   text-align:center;
   color:#64748b;
   font-style:italic;
   padding:20px 12px;
-}
-
-.extender-apply-row{
-  display:flex;
-  align-items:center;
-  gap:14px;
 }
 
 .is-hidden{

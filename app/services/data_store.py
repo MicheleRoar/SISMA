@@ -8,6 +8,8 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+from .cleaning import apply_decisions, release_year
+from .extensions import load_active
 from .genre_builder import (
     build_artist_genre_lookup,
     enrich_tracks_with_genres,
@@ -65,9 +67,17 @@ class DataStore:
         # UI genre policy (as discussed)
         ui_genre_min_count: int = 50,
         ui_genre_top_k: int = 200,
+        # Batches added from the Extender page (see extensions.py)
+        extensions_dir=None,
+        # Output of scripts/clean_dataset.py; ignored if missing
+        cleaning_csv_path=None,
     ):
         self.tracks_csv_path = tracks_csv_path
         self.artists_csv_path = artists_csv_path
+        self.extensions_dir = extensions_dir
+        self.extension_ids: List[str] = []
+        self.cleaning_csv_path = cleaning_csv_path
+        self.cleaned_out_ids: set = set()
         self.feature_cols = feature_cols or AUDIO_FEATURES_12
         self.cache_scaled = cache_scaled
 
@@ -238,6 +248,21 @@ class DataStore:
         tracks = pd.read_csv(self.tracks_csv_path)
         artists = pd.read_csv(self.artists_csv_path)
 
+        if self.cleaning_csv_path and os.path.exists(self.cleaning_csv_path):
+            decisions = pd.read_csv(self.cleaning_csv_path, usecols=["id", "use_id", "status", "popularity", "year"])
+            tracks = apply_decisions(tracks, decisions)
+            self.cleaned_out_ids = set(decisions.loc[~decisions["status"].isin(["keep", "no_genre"]), "id"])
+
+        # Extension rows come last: for an artist listed twice, the genre lookup
+        # keeps the last row, i.e. the genres the Extender resolved.
+        ext_tracks, ext_artists, self.extension_ids = load_active(self.extensions_dir)
+        if self.extension_ids:
+            tracks = pd.concat([tracks, ext_tracks], ignore_index=True)
+            artists = pd.concat([artists, ext_artists], ignore_index=True)
+        if "features_source" not in tracks.columns:
+            tracks["features_source"] = None
+        tracks["features_source"] = tracks["features_source"].fillna("archive")
+
         # --- Artists UI list (for autocomplete) ---
         if "name" in artists.columns:
             artists["name"] = artists["name"].astype(str).str.strip()
@@ -346,12 +371,11 @@ class DataStore:
 
         # Extract numeric year from release_date (YYYY-MM-DD -> YYYY)
         if "release_date" in df.columns:
-            df["year"] = (
-                pd.to_datetime(df["release_date"], errors="coerce")
-                .dt.year
-                .fillna(0)
-                .astype(int)
-            )
+            df["year"] = release_year(df["release_date"])
+            # Reissues: use the year the song first came out
+            if "clean_year" in df.columns:
+                df["year"] = df["clean_year"].fillna(df["year"]).astype(int)
+                df = df.drop(columns=["clean_year"])
 
         # explicit can be 0/1 already; still normalize
         if "explicit" in df.columns:

@@ -27,95 +27,122 @@
 
     <main class="extender-workspace">
 
-      <section class="card extender-token-card">
-        <h2>Estendi il dataset da Spotify</h2>
+      <section class="card">
+        <h2>Estendi il dataset</h2>
         <p class="extender-hint">
-          Incolla un token Spotify (Bearer) ottenuto manualmente. Verranno lette le tue playlist,
-          confrontate con il dataset esistente, e mostrate solo le tracce/artisti nuovi da rivedere
-          prima di aggiungerli.
+          Dataset in uso: <strong id="extDatasetCount">…</strong> tracce.
+          Audio features e generi arrivano dal catalogo locale (e da ReccoBeats per i brani più recenti); l'archivio originale non viene mai modificato.
         </p>
+        {% if not catalog_available %}
+        <p class="extender-badge extender-badge-warn">Catalogo locale non trovato in data/processed: servono tracks_sisma.parquet e artists.csv.</p>
+        {% endif %}
 
-        <div class="row extender-token-row">
-          <input type="password" id="extenderToken" placeholder="Incolla qui il token Bearer" autocomplete="off" />
-          <button class="btn" id="btnExtenderFetch" type="button">Fetch</button>
+        <div class="extender-sources" role="tablist">
+          <button type="button" role="tab" class="extender-source is-active" data-source="catalog" aria-selected="true">Dal catalogo locale</button>
+          <button type="button" role="tab" class="extender-source" data-source="spotify" aria-selected="false">Dalle playlist Spotify</button>
+          <button type="button" role="tab" class="extender-source" data-source="csv" aria-selected="false">Da un CSV Exportify</button>
         </div>
 
-        <div class="extender-options-row">
-          <label class="extender-option">
-            <input type="checkbox" id="extenderIncludeAllPlaylists" />
-            Includi anche playlist che segui (non solo le tue)
+        <form id="extCatalogForm" class="extender-panel" data-panel="catalog">
+          <div class="extender-grid">
+            <label>Generi (separati da virgola)
+              <input type="text" name="genres" placeholder="es. nu jazz, italo disco" autocomplete="off" />
+            </label>
+            <label>Artisti (separati da virgola)
+              <input type="text" name="artists" placeholder="es. Khruangbin" autocomplete="off" />
+            </label>
+            <label>Dall'anno <input type="number" name="year_from" value="2021" min="1900" max="2100" /></label>
+            <label>All'anno <input type="number" name="year_to" min="1900" max="2100" /></label>
+            <label>Popolarità minima <input type="number" name="min_popularity" value="40" min="0" max="100" /></label>
+            <label>Max tracce <input type="number" name="limit" value="500" min="1" max="5000" /></label>
+          </div>
+          <button class="btn extender-btn" type="submit">Cerca tracce nuove</button>
+        </form>
+
+        <div class="extender-panel is-hidden" data-panel="spotify">
+          <button class="btn extender-btn" id="extSpotifyConnect" type="button">Collega Spotify</button>
+          <div id="extSpotifyBox" class="is-hidden">
+            <label class="extender-field">Link di una playlist (facoltativo)
+              <input type="text" id="extPlaylistUrl" placeholder="https://open.spotify.com/playlist/…" autocomplete="off" />
+            </label>
+            <div class="extender-table-head">
+              <h3>Le tue playlist</h3>
+              <button class="link" type="button" id="extPlaylistsToggle">Seleziona tutte</button>
+            </div>
+            <div id="extPlaylists" class="extender-playlists"></div>
+            <label class="extender-option">
+              <input type="checkbox" id="extUseReccobeats" checked />
+              Usa ReccoBeats per i brani che mancano dal catalogo locale (riceve solo gli ID dei brani)
+            </label>
+            <button class="btn extender-btn" id="extSpotifyFetch" type="button">Cerca tracce nuove</button>
+          </div>
+        </div>
+
+        <form id="extCsvForm" class="extender-panel is-hidden" data-panel="csv">
+          <p class="extender-hint">
+            Per i brani più recenti: esporta la playlist da
+            <a href="https://exportify.net" target="_blank" rel="noopener">exportify.net</a> e carica qui il file.
+            Contiene già le audio features di Spotify.
+          </p>
+          <label class="extender-field">File CSV
+            <input type="file" name="file" accept=".csv,text/csv" required />
           </label>
-        </div>
+          <button class="btn extender-btn" type="submit">Cerca tracce nuove</button>
+        </form>
 
-        <div id="extenderFetchStatus" class="extender-status"></div>
-        <div id="extenderSummary" class="extender-summary is-hidden"></div>
+        <div id="extStatus" class="extender-status" role="status"></div>
       </section>
 
-      <section class="card extender-results-card is-hidden" id="extenderResults">
+      <section class="card extender-results-card is-hidden" id="extResults">
+        <div id="extSummary" class="extender-summary"></div>
 
-        <div class="extender-table-block">
-          <div class="extender-table-head">
-            <h3>Nuove tracce (<span id="extenderTracksCount">0</span>)</h3>
-            <div class="extender-select-actions">
-              <button class="link" type="button" data-select="tracks" data-mode="all">Seleziona tutte</button>
-              <button class="link" type="button" data-select="tracks" data-mode="none">Deseleziona tutte</button>
-            </div>
-          </div>
-          <div class="extender-table-wrap">
-            <table class="extender-table">
-              <thead>
-                <tr>
-                  <th class="col-check"><input type="checkbox" id="extenderTracksSelectAll" /></th>
-                  <th>Titolo</th>
-                  <th>Artisti</th>
-                  <th>Uscita</th>
-                  <th>Popolarità</th>
-                  <th>Note</th>
-                </tr>
-              </thead>
-              <tbody id="extenderTracksBody">
-                <tr class="extender-empty-row"><td colspan="6">Nessun dato ancora — premi Fetch.</td></tr>
-              </tbody>
-            </table>
-          </div>
+        <div class="extender-table-block is-hidden" id="extArtistsBlock">
+          <h3>Artisti senza genere</h3>
+          <p class="extender-hint">Senza un genere le loro tracce non possono entrare in SISMA. Scrivine uno per sbloccarle.</p>
+          <div class="extender-table-wrap"><table class="extender-table">
+            <thead><tr><th>Artista</th><th>Generi (separati da virgola)</th></tr></thead>
+            <tbody id="extArtistsBody"></tbody>
+          </table></div>
         </div>
 
         <div class="extender-table-block">
           <div class="extender-table-head">
-            <h3>Nuovi artisti (<span id="extenderArtistsCount">0</span>)</h3>
+            <h3>Tracce nuove (<span id="extSelected">0</span> selezionate su <span id="extTotal">0</span>)</h3>
             <div class="extender-select-actions">
-              <button class="link" type="button" data-select="artists" data-mode="all">Seleziona tutti</button>
-              <button class="link" type="button" data-select="artists" data-mode="none">Deseleziona tutti</button>
+              <button class="link" type="button" data-select="all">Seleziona tutte</button>
+              <button class="link" type="button" data-select="none">Deseleziona tutte</button>
             </div>
           </div>
-          <div class="extender-table-wrap">
-            <table class="extender-table">
-              <thead>
-                <tr>
-                  <th class="col-check"><input type="checkbox" id="extenderArtistsSelectAll" /></th>
-                  <th>Nome</th>
-                  <th>Generi</th>
-                  <th>Popolarità</th>
-                  <th>Follower</th>
-                </tr>
-              </thead>
-              <tbody id="extenderArtistsBody">
-                <tr class="extender-empty-row"><td colspan="5">Nessun dato ancora — premi Fetch.</td></tr>
-              </tbody>
-            </table>
-          </div>
+          <div class="extender-table-wrap"><table class="extender-table">
+            <thead><tr>
+              <th class="col-check"></th><th>Titolo</th><th>Artisti</th><th>Generi</th>
+              <th>Uscita</th><th>Pop.</th><th>BPM</th><th>Energy</th><th>Valence</th>
+            </tr></thead>
+            <tbody id="extTracksBody"></tbody>
+          </table></div>
         </div>
 
-        <div class="extender-apply-row">
-          <button class="btn" id="btnExtenderApply" type="button" disabled>Applica selezionati al dataset</button>
-          <div id="extenderApplyStatus" class="extender-status"></div>
-        </div>
+        <details id="extMissingBlock" class="is-hidden">
+          <summary>Tracce escluse: audio features non disponibili</summary>
+          <ul id="extMissing" class="extender-missing"></ul>
+        </details>
 
+        <button class="btn extender-btn" id="extApply" type="button">Aggiungi al dataset</button>
+      </section>
+
+      <section class="card">
+        <div class="extender-table-head">
+          <h2>Estensioni</h2>
+          <button class="btn extender-btn is-hidden" id="extReload" type="button">Ricarica il dataset</button>
+        </div>
+        <p class="extender-hint">Disattivare un'estensione la toglie da Discovery e Planner senza cancellarla.</p>
+        <div id="extBatches"></div>
       </section>
 
     </main>
   </div>
 
+  <script src="{{ url_for('static', filename='js/spotify.js') }}"></script>
   <script src="{{ url_for('static', filename='js/extender.js') }}"></script>
 </body>
 </html>
