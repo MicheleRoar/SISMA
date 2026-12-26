@@ -33,6 +33,9 @@ TRACK_COLUMNS = [
 ] + FEATURE_COLS
 # Where a track's audio features come from: "catalog", "exportify" (both Spotify) or "reccobeats".
 SOURCE_COLUMN = "features_source"
+# True for the tracks of scripts/extend_from_catalog.py, False for those chosen by hand
+BULK_COLUMN = "_bulk"
+BULK_SOURCE = re.compile(r"Catalogo locale \d{4}-\d{4}")
 ARTIST_COLUMNS = ["id", "followers", "genres", "name", "popularity"]
 
 _BATCH_ID = re.compile(r"^\d{8}_\d{6}_\d{6}$")
@@ -110,6 +113,8 @@ def load_active(ext_dir: Optional[Path]) -> Tuple[pd.DataFrame, pd.DataFrame, Li
     ids = active_batch_ids(ext_dir)
     if not ids:
         return pd.DataFrame(), pd.DataFrame(), []
-    tracks = pd.concat([pd.read_csv(Path(ext_dir) / i / "tracks.csv") for i in ids], ignore_index=True)
+    bulk = {b["id"]: bool(BULK_SOURCE.match(str(b.get("source", "")))) for b in list_batches(ext_dir)}
+    tracks = pd.concat([pd.read_csv(Path(ext_dir) / i / "tracks.csv").assign(**{BULK_COLUMN: bulk[i]}) for i in ids],
+                       ignore_index=True)
     artists = pd.concat([pd.read_csv(Path(ext_dir) / i / "artists.csv") for i in ids], ignore_index=True)
     return tracks, artists, ids

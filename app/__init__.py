@@ -26,6 +26,7 @@ def load_core_services(app):
         ui_genre_top_k=200,
         extensions_dir=EXTENSIONS_DIR,
         cleaning_csv_path=None if os.environ.get("SISMA_CLEAN") == "0" else str(CLEANING_CSV),
+        venue_filter=os.environ.get("SISMA_FILTERS") != "0",
     )
 
     config = RecommenderConfig(k=50, max_per_artist=2)

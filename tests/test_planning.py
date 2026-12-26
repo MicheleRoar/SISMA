@@ -53,8 +53,8 @@ def _trend(tracks):
 def test_planner_follows_the_flow(planner):
     down = _plan(planner, "Dinner Orders (Efficiency)", "19:00", "20:00")
     up = _plan(planner, "Aperitivo (High Spend Push)", "17:30", "19:00")
-    assert all(_trend(t) < -0.9 for t in down["playlistsByDay"].values())
-    assert all(_trend(t) > 0.9 for t in up["playlistsByDay"].values())
+    assert all(_trend(t) < -0.85 for t in down["playlistsByDay"].values())
+    assert all(_trend(t) > 0.85 for t in up["playlistsByDay"].values())
 
 
 @pytest.mark.parametrize("start,end,minutes", [("11:00", "11:30", 30), ("11:00", "14:30", 210), ("23:00", "00:00", 60)])

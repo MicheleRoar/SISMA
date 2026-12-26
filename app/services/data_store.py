@@ -9,7 +9,8 @@ import numpy as np
 import pandas as pd
 
 from .cleaning import apply_decisions, release_year
-from .extensions import load_active
+from .extensions import BULK_COLUMN, load_active
+from .venue_filter import unsuitable
 from .genre_builder import (
     build_artist_genre_lookup,
     enrich_tracks_with_genres,
@@ -71,7 +72,11 @@ class DataStore:
         extensions_dir=None,
         # Output of scripts/clean_dataset.py; ignored if missing
         cleaning_csv_path=None,
+        # Leaves out what does not suit a venue (see venue_filter.py)
+        venue_filter: bool = False,
     ):
+        self.venue_filter = venue_filter
+        self.filtered_out: Dict[str, int] = {}
         self.tracks_csv_path = tracks_csv_path
         self.artists_csv_path = artists_csv_path
         self.extensions_dir = extensions_dir
@@ -239,6 +244,20 @@ class DataStore:
     # -----------------------
     # Load / Clean / Prepare
     # -----------------------
+    def _drop_unsuitable(self, tracks: pd.DataFrame) -> pd.DataFrame:
+        """Not the ones added by hand from the Extender: whoever added them wants them."""
+        by_hand = np.zeros(len(tracks), dtype=bool)
+        if BULK_COLUMN in tracks.columns:
+            by_hand = tracks[BULK_COLUMN].eq(False).to_numpy()
+        out = np.zeros(len(tracks), dtype=bool)
+        for group, rows in unsuitable(tracks).items():
+            rows = rows & ~by_hand
+            self.filtered_out[group] = int((rows & ~out).sum())
+            out |= rows
+        kept_by_hand = set(tracks.loc[by_hand, "track_id"])
+        self.cleaned_out_ids |= set(tracks.loc[out, "track_id"]) - kept_by_hand
+        return tracks[~out].copy()
+
     def _load_and_prepare(self) -> None:
         if not os.path.exists(self.tracks_csv_path):
             raise FileNotFoundError(f"tracks CSV not found: '{self.tracks_csv_path}'")
@@ -324,6 +343,10 @@ class DataStore:
             tracks = tracks[
                 tracks["genres_list"].apply(lambda gs: isinstance(gs, list) and len(gs) > 0)
             ].copy()
+
+        if self.venue_filter:
+            tracks = self._drop_unsuitable(tracks)
+        tracks = tracks.drop(columns=[BULK_COLUMN], errors="ignore")
 
         # --- NEW: create a bounded version for token-safe match ---
         # Keep original 'genres_str' for compatibility/debug, add 'genres_str_bounded' (non breaking)
