@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="it" data-theme="light">
+<html lang="it" data-theme="sisma">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -7,51 +7,30 @@
 
   <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/planner.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sisma-ui.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/planner-sisma.css') }}">
 </head>
 
-<body>
+<body class="sisma-app planner-page">
+  {% set active_page = "planner" %}
+  {% include "components/navigation.html" %}
   <div class="wrap planner-wrap">
 
-    <header class="planner-header planner-header-full">
-      <div class="planner-header-inner">
-        <div class="brand">
-          <div class="logo">SISMA</div>
-          <div class="subtitle">Planner</div>
-        </div>
+    <header class="sisma-heading"><div class="sisma-topline"><span>WORKSPACE / <strong>PLANNER</strong></span></div><div class="sisma-heading-row"><div><h1>La settimana prende ritmo.</h1><p>Organizza il suono del tuo spazio, ora per ora.</p></div><div class="heading-actions"><button id="btnLoadPlan" class="btn secondary" type="button">Importa piano</button><input id="fileLoadPlan" type="file" accept="application/json" hidden><button id="btnCommitSpotify" class="btn" type="button">Esporta su Spotify</button></div></div></header>
 
-        <nav class="tabs">
-          <a class="tab" href="{{ url_for('discovery.index') }}">Discovery</a>
-          <a class="tab active" href="{{ url_for('planner.index') }}">Planner</a>
-          <a class="tab" href="{{ url_for('extender.index') }}">Extender</a>
-        </nav>
-      </div>
-    </header>
-
-    <main class="planner-workspace">
+    <main class="planner-workspace" id="workspace">
 
       <!-- SIDEBAR -->
       <aside class="planner-panel card">
 
-        <div class="panel-head">
-          <div>
-            <h2>Planner</h2>
-            <div class="panel-sub">Build • Preview • Publish</div>
-          </div>
-
-          <div class="panel-actions">
-            <button id="btnClearPlan" class="btn secondary" type="button">Clear</button>
-            <button id="btnLoadPlan" class="btn btn-primary" type="button">Load</button>
-            <input id="fileLoadPlan" type="file" accept="application/json" hidden />
-          </div>
-        </div>
-
+        <div class="panel-head"><div><h2>Fascia selezionata</h2><div class="panel-sub">Seleziona un blocco nel calendario</div></div></div>
 
       <div class="planner-panel-scroll">
 
 
                 <section class="panel-section">
 
-          <div class="section-title">Slot</div>
+          <div class="section-title">Dettagli fascia</div>
 
           <div class="slot-header">
             <div>
@@ -60,28 +39,29 @@
             </div>
 
             <button id="btnDeleteSlot" class="slot-delete-btn" type="button">
-              Delete slot
+              Elimina fascia
             </button>
           </div>
 
+          <div class="slot-duration">Durata fascia <span id="slotDuration">—</span></div>
           <div class="slot-stats">
 
-            <div class="section-title small">Audio profile</div>
+            <div class="section-title small">Profilo sonoro</div>
 
             <div class="stat-row stat-color">
-              <span>Color</span>
+              <label for="slotColorEdit">Colore</label>
               <div class="color-box">
                 <input id="slotColorEdit" type="color" value="#FFD403" />
               </div>
             </div>
 
             <div class="stat-row stat-tracks">
-              <span>Tracks</span>
+              <span>Brani</span>
               <span id="slotTracks">—</span>
             </div>
 
             <div class="stat-row">
-              <span>Energy</span>
+              <span>Energia</span>
               <span id="slotEnergy">—</span>
             </div>
 
@@ -104,7 +84,7 @@
 
           <div class="slot-genres">
 
-            <div class="section-title small">Top genres</div>
+            <div class="section-title small">Generi prevalenti</div>
 
             <ul id="slotGenres">
               <li class="hint">—</li>
@@ -116,14 +96,14 @@
         
         <section class="panel-section">
           <div class="section-head-inline">
-            <div class="section-title">Playlist of the day</div>
+            <div class="section-title">Brani della fascia</div>
 
             <div class="playlist-toolbar">
               <button id="btnSortSlotPlaylist" class="btn secondary btn-xs" type="button">
-                Sort <span id="slotSortIndicator" class="sort-indicator">▲</span>
+                BPM <span id="slotSortIndicator" class="sort-indicator">▲</span>
               </button>
 
-              <button id="btnEditSlotPlaylist" class="btn secondary btn-xs" type="button">Edit</button>
+              <button id="btnEditSlotPlaylist" class="btn secondary btn-xs" type="button">Modifica</button>
             </div>
           </div>
 
@@ -133,28 +113,26 @@
         </section>
 
         <section class="panel-section publish-box">
-          <div class="section-title">Publish</div>
+          <div class="section-title">Salva e pubblica</div>
 
           <div class="spotify-status">
             <span class="dot dot-off"></span>
-            <span class="muted">Spotify: not connected</span>
+            <span class="muted">Spotify: non collegato</span>
           </div>
 
           <div class="publish-actions-grid">
             <button id="btn_spotify_connect" class="btn spotify" type="button">
-              Connect Spotify
+              Collega Spotify
             </button>
 
-            <button id="btnCommitSpotify" class="btn btn-spotify" type="button">
-              Send to Spotify
-            </button>
+
 
             <button id="btnDownloadTimetable" class="btn secondary" type="button">
-              Save JSON
+              Salva JSON
             </button>
 
             <button id="btnExportPlanning" class="btn secondary" type="button" disabled>
-              Export planning
+              Esporta planning CSV
             </button>
           </div>
 
@@ -165,6 +143,13 @@
 
       </aside>
 
+      <!-- CALENDAR: presentation controls never change the stored 28-day window. -->
+      <div class="calendar-column">
+        <div class="calendar-toolbar">
+          <div class="calendar-dates"><button id="btnPrevView" class="icon-button" type="button" aria-label="Settimana precedente">‹</button><span id="viewDateLabel" aria-live="polite"></span><button id="btnNextView" class="icon-button" type="button" aria-label="Settimana successiva">›</button></div>
+          <div class="calendar-view-switch" role="group" aria-label="Vista calendario"><button id="btnWeekView" type="button" aria-pressed="true" class="is-active">Settimana</button><button id="btnOverviewView" type="button" aria-pressed="false">4 settimane</button></div>
+          <a class="btn secondary" href="{{ url_for('discovery.index') }}">+ Nuova fascia</a>
+        </div>
       <!-- CALENDAR -->
       <section class="planner-calendar card">
 
@@ -189,34 +174,36 @@
       </section>
 
 
+        <div class="calendar-footer"><span>Trascina per spostare · Seleziona per modificare</span><button id="btnClearPlan" class="text-button danger" type="button">Svuota piano</button></div>
+      </div>
       <section id="candidatePoolPanel" class="candidate-pool-panel card is-hidden">
         <div class="candidate-pool-head">
           <div class="candidate-pool-head-left">
-            <h3 id="candidatePoolTitle">Select a slot to inspect candidates</h3>
+            <h3 id="candidatePoolTitle">Seleziona una fascia per esplorare i candidati</h3>
           </div>
 
           <div class="candidate-pool-head-actions">
-            <button id="btnResetCandidateFilters" class="btn secondary" type="button">Reset filters</button>
-            <button id="btnHideUsedTracks" class="btn secondary" type="button">Hide used</button>
+            <button id="btnResetCandidateFilters" class="btn secondary" type="button">Reset filtri</button>
+            <button id="btnHideUsedTracks" class="btn secondary" type="button">Nascondi usati</button>
           </div>
         </div>
 
         <div class="candidate-pool-body">
           <aside class="candidate-filters">
             <div class="candidate-filter-group">
-              <label for="candidateSearch">Search</label>
-              <input id="candidateSearch" type="text" placeholder="Title, artist, genre..." />
+              <label for="candidateSearch">Cerca</label>
+              <input id="candidateSearch" type="text" placeholder="Titolo, artista, genere…" />
             </div>
 
             <div class="candidate-filter-group">
-              <label for="candidateSort">Sort by</label>
+              <label for="candidateSort">Ordina per</label>
               <select id="candidateSort">
-                <option value="match">Best match</option>
+                <option value="match">Affinità</option>
                 <option value="bpm">BPM</option>
-                <option value="energy">Energy</option>
+                <option value="energy">Energia</option>
                 <option value="mood">Mood</option>
                 <option value="danceability">Danceability</option>
-                <option value="popularity">Popularity</option>
+                <option value="popularity">Popolarità</option>
               </select>
             </div>
 
@@ -229,7 +216,7 @@
             </div>
 
             <div class="candidate-filter-group candidate-range-group">
-              <label>Energy</label>
+              <label>Energia</label>
               <div class="candidate-range-row">
                 <input id="candidateEnergyMin" type="number" min="0" max="1" step="0.01" placeholder="min" />
                 <input id="candidateEnergyMax" type="number" min="0" max="1" step="0.01" placeholder="max" />
@@ -255,27 +242,27 @@
 
           <div class="candidate-results">
             <div class="candidate-results-toolbar">
-              <div id="candidateResultsCount" class="candidate-results-count">0 candidates</div>
+              <div id="candidateResultsCount" class="candidate-results-count">0 candidati</div>
             </div>
 
             <div class="candidate-results-table-wrap">
               <table class="candidate-results-table">
                 <thead>
                   <tr>
-                    <th>Title</th>
-                    <th>Artist</th>
+                    <th>Titolo</th>
+                    <th>Artista</th>
                     <th>BPM</th>
                     <th>Match</th>
-                    <th>Energy</th>
+                    <th>Energia</th>
                     <th>Mood</th>
                     <th>Dance</th>
-                    <th>Genre</th>
-                    <th>Action</th>
+                    <th>Genere</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody id="candidateResultsBody">
                   <tr class="candidate-empty-row">
-                    <td colspan="9">No slot selected yet.</td>
+                    <td colspan="9">Nessuna fascia selezionata.</td>
                   </tr>
                 </tbody>
               </table>

@@ -1,66 +1,39 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="it" data-theme="sisma">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SISMA — Music Discovering Tool</title>
+  <title>SISMA — Discovery</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sisma-ui.css') }}">
 </head>
 
-<body>
+<body class="sisma-app discovery-page">
+  {% set active_page = "discovery" %}
+  {% include "components/navigation.html" %}
 
-  <header class="planner-header">
-  <div class="brand">
-  <div class="logo">SISMA</div>
-  <div class="subtitle">Music Discovering Tool</div>
-  </div>
-
-  <nav class="tabs">
-  <a class="tab active" href="{{ url_for('discovery.index') }}">Discovery</a>
-  <a class="tab" href="{{ url_for('planner.index') }}">Planner</a>
-  <a class="tab" href="{{ url_for('extender.index') }}">Extender</a>
-  </nav>
-  </header>
-
-  <main class="wrap">
-    <section class="card">
-      <div class="card-head">
-        <h2>Generate a Playlist</h2>
-
-        <div class="head-actions">
-          <button class="btn secondary" type="button" id="btn_reset">Reset</button>
-          <button class="btn spotify" type="button" id="btn_spotify_connect">Connect Spotify</button>
+  <main class="wrap" id="workspace">
+    <header class="sisma-heading">
+      <div class="sisma-topline"><span>WORKSPACE / <strong>DISCOVERY</strong></span></div>
+      <div class="sisma-heading-row">
+        <div><h1>Dai forma al tuo suono.</h1><p>La musica giusta, al momento giusto.</p></div>
+        <div class="heading-actions">
+          <button class="btn secondary" type="button" id="btn_reset">Ricomincia</button>
+          <button class="btn spotify" type="button" id="btn_spotify_connect">Collega Spotify</button>
+          <a class="btn secondary" href="{{ url_for('planner.index') }}">Apri Planner →</a>
         </div>
       </div>
+    </header>
 
-      <form action="{{ url_for('discovery.generate') }}#results" method="get" class="form" id="playlist_form">
+    <form action="{{ url_for('discovery.generate') }}#results" method="get" class="form" id="playlist_form">
 
-        <!-- SONG QUERY -->
-        <div class="row">
-          <label><strong>Find similar to a song</strong></label>
-
-          <div class="dc dc-left" style="margin-top:0;">
-            <label>
-              <input type="checkbox" id="enable_song_mode">
-              Use a base song (similarity mode)
-            </label>
-          </div>
-
-          <input type="text" id="song_query" placeholder="Type a song or an artist..." autocomplete="off" disabled>
-          <input type="hidden" id="song_track_id" name="track_id" value="">
-
-          <div id="song_suggestions" class="suggestions" style="display:none;"></div>
-        </div>
-
-        <!-- PRESET -->
-        <div class="row">
-          <label for="preset"><strong>Preset</strong></label>
-
-          <div class="inline-actions">
-
-            <select id="preset" name="preset">
+      <section class="card hero">
+        <canvas id="soundWave" aria-hidden="true"></canvas>
+        <div class="hero-body">
+          <h2>Il tuo prossimo sound</h2>
+          <select id="preset" class="sr-only" tabindex="-1" aria-hidden="true" name="preset">
               <option value="" {% if not defaults.get("preset") %}selected{% endif %}>
-                Custom
+                Personalizzato
               </option>
 
               {% for p in presets %}
@@ -70,18 +43,25 @@
                 </option>
               {% endfor %}
             </select>
-
+            <div class="preset-pills" id="presetPills" role="group" aria-label="Preset">
+              <button type="button" class="pill" data-preset="">Personalizzato</button>
+              {% for p in presets %}<button type="button" class="pill" data-preset="{{ p }}" title="{{ p }}">{{ p.split(" (")[0] }}</button>
+              {% endfor %}
+            </div>
+          <div class="hero-title" id="heroTitle">Personalizzato</div>
+          <div class="hero-tags" id="heroTags" aria-live="polite"></div>
+          <div class="hero-cta">
             <div class="preset-load-wrapper">
 
               <label
                 class="btn secondary file-btn"
                 for="file_load_query"
-                title="Load settings from JSON">
-                Load preset
+                title="Carica le impostazioni da un file JSON">
+                Carica preset
               </label>
 
               <div class="preset-demo-link">
-                Try an example
+                Prova un esempio
               </div>
 
               <input
@@ -92,208 +72,19 @@
               >
 
             </div>
-
           </div>
         </div>
+      </section>
 
-        <!-- ARTISTS (include / exclude) -->
-        <div class="row">
-          <label><strong>Artist(s)</strong></label>
-
-          <div class="dual-filter">
-
-            <!-- INCLUDE -->
-            <div class="filter-col">
-              <span class="filter-label">Include</span>
-
-              <input
-                type="text"
-                id="artist_query"
-                placeholder="Add artist…"
-                autocomplete="off"
-              >
-              <div id="artist_suggestions" class="suggestions" style="display:none;"></div>
-              <div id="artist_chips" class="chips"></div>
-
-              <input type="hidden" id="artists" name="artists"
-                     value="{{ defaults.artists if defaults.artists is defined else '' }}">
-              <input type="hidden" id="artist_weights" name="artist_weights"
-                     value="{{ defaults.artist_weights if defaults.artist_weights is defined else '' }}">
-            </div>
-
-            <!-- EXCLUDE -->
-            <div class="filter-col">
-              <span class="filter-label exclude">Exclude</span>
-
-              <input
-                type="text"
-                id="exclude_artist_query"
-                placeholder="Exclude artist…"
-                autocomplete="off"
-              >
-              <div id="exclude_artist_suggestions" class="suggestions" style="display:none;"></div>
-              <div id="exclude_artist_chips" class="chips"></div>
-
-              <input type="hidden" id="exclude_artists" name="exclude_artists"
-                     value="{{ defaults.exclude_artists if defaults.exclude_artists is defined else '' }}">
-            </div>
-
-          </div>
-        </div>
-
-        <!-- GENRES (include / exclude) -->
-        <div class="row">
-          <label><strong>Genre(s)</strong></label>
-
-          <div class="dual-filter">
-
-            <!-- INCLUDE -->
-            <div class="filter-col">
-              <span class="filter-label">Include</span>
-
-              <input
-                type="text"
-                id="genre_query"
-                placeholder="Add genre…"
-                autocomplete="off"
-              >
-              <div id="genre_suggestions" class="suggestions" style="display:none;"></div>
-              <div id="genre_chips" class="chips"></div>
-
-              <input type="hidden" id="genres" name="genres"
-                     value="{{ defaults.genres if defaults.genres is defined else '' }}">
-            </div>
-
-            <!-- EXCLUDE -->
-            <div class="filter-col">
-              <span class="filter-label exclude">Exclude</span>
-
-              <input
-                type="text"
-                id="exclude_genre_query"
-                placeholder="Exclude genre…"
-                autocomplete="off"
-              >
-              <div id="exclude_genre_suggestions" class="suggestions" style="display:none;"></div>
-              <div id="exclude_genre_chips" class="chips"></div>
-
-              <input type="hidden" id="exclude_genres" name="exclude_genres"
-                     value="{{ defaults.exclude_genres if defaults.exclude_genres is defined else '' }}">
-            </div>
-
-          </div>
-        </div>
-
-
-        <!-- KEYWORDS (include / exclude) -->
-        <div class="row">
-          <label><strong>Keyword(s)</strong></label>
-
-          <div class="dual-filter">
-
-            <!-- INCLUDE -->
-            <div class="filter-col">
-              <span class="filter-label">Include</span>
-
-              <input
-                type="text"
-                id="keyword_query"
-                placeholder="Add keyword…"
-                autocomplete="off"
-              >
-              <div id="keyword_chips" class="chips"></div>
-
-              <input type="hidden" id="keywords" name="keywords"
-                     value="{{ defaults.keywords if defaults.keywords is defined else '' }}">
-            </div>
-
-            <!-- EXCLUDE -->
-            <div class="filter-col">
-              <span class="filter-label exclude">Exclude</span>
-
-              <input
-                type="text"
-                id="exclude_keyword_query"
-                placeholder="Exclude keyword…"
-                autocomplete="off"
-              >
-              <div id="exclude_keyword_chips" class="chips"></div>
-
-              <input type="hidden" id="exclude_keywords" name="exclude_keywords"
-                     value="{{ defaults.exclude_keywords if defaults.exclude_keywords is defined else '' }}">
-            </div>
-
-          </div>
-        </div>
-
-
-
-
-
-      <div class="row">
-        <label><strong>Region</strong></label>
-
-        <div id="region_map_wrapper">
-          <div id="world_svg_host"></div>
-        </div>
-
-        <div class="region-controls">
-          <button type="button" id="clear_region">Clear</button>
-          <span id="region_status"></span>
-
-          <input type="hidden" id="region_isos" name="region_isos"
-                 value="{{ defaults.region_isos if defaults.region_isos is defined else '' }}">
-        </div>
-
-
-
-
-
-
-        <!-- ========================= -->
-        <!-- MAIN SLIDERS: MIN / MAX  -->
-        <!-- ========================= -->
-
-        <!-- DANCEABILITY -->
+      <section class="card profile">
+        <h2>Profilo sonoro</h2>
+        <div class="profile-sliders">
         <div class="slider-block">
           <div class="slider-head">
-            <div>How danceable?</div>
-            <div class="value"><span id="danceability_out"></span></div>
-          </div>
-          <div class="slider-labels"><span>Not much</span><span>Very danceable</span></div>
-
-          <div class="range-wrap" data-name="danceability">
-            <input type="range" min="0" max="100" step="1" id="danceability_min_ui"
-                   value="{{ ((defaults.danceability_min if defaults.danceability_min is defined else 0.45) * 100) | round(0) }}">
-            <input type="range" min="0" max="100" step="1" id="danceability_max_ui"
-                   value="{{ ((defaults.danceability_max if defaults.danceability_max is defined else 0.55) * 100) | round(0) }}">
-
-            <div class="range-track"></div>
-            <div class="range-fill" id="danceability_fill"></div>
-          </div>
-
-          <div class="range-ticks"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
-
-          <div class="dc">
-            <input type="hidden" name="dc_danceability" id="dc_danceability"
-                   value="{{ defaults.dc_danceability if defaults.dc_danceability is defined else '0' }}">
-          </div>
-
-          <input type="hidden" name="danceability_min" id="danceability_min"
-                 value="{{ defaults.danceability_min if defaults.danceability_min is defined else '' }}">
-          <input type="hidden" name="danceability_max" id="danceability_max"
-                 value="{{ defaults.danceability_max if defaults.danceability_max is defined else '' }}">
-          <input type="hidden" name="danceability" id="danceability" value="{{ defaults.danceability }}">
-        </div>
-
-
-        <!-- ENERGY -->
-        <div class="slider-block">
-          <div class="slider-head">
-            <div>How much energy?</div>
+            <div>Energia</div>
             <div class="value"><span id="energy_out"></span></div>
           </div>
-          <div class="slider-labels"><span>Calm</span><span>Energetic</span></div>
+          <div class="slider-labels"><span>Calma</span><span>Intensa</span></div>
 
           <div class="range-wrap" data-name="energy">
             <input type="range" min="0" max="100" step="1" id="energy_min_ui"
@@ -318,49 +109,42 @@
                  value="{{ defaults.energy_max if defaults.energy_max is defined else '' }}">
           <input type="hidden" name="energy" id="energy" value="{{ defaults.energy }}">
         </div>
-
-
-        <!-- LOUDNESS -->
         <div class="slider-block">
           <div class="slider-head">
-            <div>Loudness (dB)</div>
-            <div class="value"><span id="loudness_out"></span></div>
+            <div>Danceability</div>
+            <div class="value"><span id="danceability_out"></span></div>
           </div>
-          <div class="slider-labels"><span>Quiet</span><span>Loud</span></div>
+          <div class="slider-labels"><span>Poco</span><span>Molto</span></div>
 
-          <div class="range-wrap" data-name="loudness" data-db="1" data-min="-60" data-max="5">
-            <input type="range" min="0" max="100" step="1" id="loudness_min_ui"
-                   value="{{ ((defaults.loudness_min if defaults.loudness_min is defined else -16.0) + 60) / 65 * 100 | round(0) }}">
-            <input type="range" min="0" max="100" step="1" id="loudness_max_ui"
-                   value="{{ ((defaults.loudness_max if defaults.loudness_max is defined else -10.0) + 60) / 65 * 100 | round(0) }}">
+          <div class="range-wrap" data-name="danceability">
+            <input type="range" min="0" max="100" step="1" id="danceability_min_ui"
+                   value="{{ ((defaults.danceability_min if defaults.danceability_min is defined else 0.45) * 100) | round(0) }}">
+            <input type="range" min="0" max="100" step="1" id="danceability_max_ui"
+                   value="{{ ((defaults.danceability_max if defaults.danceability_max is defined else 0.55) * 100) | round(0) }}">
 
             <div class="range-track"></div>
-            <div class="range-fill" id="loudness_fill"></div>
+            <div class="range-fill" id="danceability_fill"></div>
           </div>
 
-          <div class="range-ticks"><span>-60</span><span>-40</span><span>-20</span><span>0</span><span>+5</span></div>
+          <div class="range-ticks"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
 
           <div class="dc">
-            <input type="hidden" name="dc_loudness" id="dc_loudness"
-                   value="{{ defaults.dc_loudness if defaults.dc_loudness is defined else '0' }}">
+            <input type="hidden" name="dc_danceability" id="dc_danceability"
+                   value="{{ defaults.dc_danceability if defaults.dc_danceability is defined else '0' }}">
           </div>
 
-          <input type="hidden" name="loudness_min" id="loudness_min"
-                 value="{{ defaults.loudness_min if defaults.loudness_min is defined else '' }}">
-          <input type="hidden" name="loudness_max" id="loudness_max"
-                 value="{{ defaults.loudness_max if defaults.loudness_max is defined else '' }}">
-          <input type="hidden" name="loudness" id="loudness" value="{{ defaults.loudness }}">
+          <input type="hidden" name="danceability_min" id="danceability_min"
+                 value="{{ defaults.danceability_min if defaults.danceability_min is defined else '' }}">
+          <input type="hidden" name="danceability_max" id="danceability_max"
+                 value="{{ defaults.danceability_max if defaults.danceability_max is defined else '' }}">
+          <input type="hidden" name="danceability" id="danceability" value="{{ defaults.danceability }}">
         </div>
-
-
-
-        <!-- VALENCE -->
         <div class="slider-block" data-range="valence" data-scale="100">
           <div class="slider-head">
-            <div>What mood?</div>
+            <div>Mood</div>
             <div class="value"><span id="valence_out"></span></div>
           </div>
-          <div class="slider-labels"><span>Sad</span><span>Happy</span></div>
+          <div class="slider-labels"><span>Malinconico</span><span>Solare</span></div>
 
           <div class="range-wrap" data-name="valence">
             <input type="range" min="0" max="100" step="1" id="valence_min_ui"
@@ -386,22 +170,39 @@
 
           <input type="hidden" name="valence" id="valence" value="{{ defaults.valence }}">
         </div>
+        <div class="slider-block">
+          <div class="slider-head">
+            <div>Volume</div>
+            <div class="value"><span id="loudness_out"></span></div>
+          </div>
+          <div class="slider-labels"><span>Basso</span><span>Alto</span></div>
 
+          <div class="range-wrap" data-name="loudness" data-db="1" data-min="-60" data-max="5">
+            <input type="range" min="0" max="100" step="1" id="loudness_min_ui"
+                   value="{{ ((defaults.loudness_min if defaults.loudness_min is defined else -60.0) + 60) / 65 * 100 | round(0) }}">
+            <input type="range" min="0" max="100" step="1" id="loudness_max_ui"
+                   value="{{ ((defaults.loudness_max if defaults.loudness_max is defined else 5.0) + 60) / 65 * 100 | round(0) }}">
 
-        
+            <div class="range-track"></div>
+            <div class="range-fill" id="loudness_fill"></div>
+          </div>
 
+          <div class="range-ticks"><span>-60</span><span>-40</span><span>-20</span><span>0</span><span>+5</span></div>
 
+          <div class="dc">
+            <input type="hidden" name="dc_loudness" id="dc_loudness"
+                   value="{{ defaults.dc_loudness if defaults.dc_loudness is defined else '0' }}">
+          </div>
 
-        <div class="advanced-row">
-
-          <!-- ADVANCED -->
-          <details class="advanced">
-            <summary>Advanced options</summary>
-
-          <div class="grid-2">
-
-            <div class="row">
-              <label><strong>Tempo (BPM)</strong></label>
+          <input type="hidden" name="loudness_min" id="loudness_min"
+                 value="{{ defaults.loudness_min if defaults.loudness_min is defined else '' }}">
+          <input type="hidden" name="loudness_max" id="loudness_max"
+                 value="{{ defaults.loudness_max if defaults.loudness_max is defined else '' }}">
+          <input type="hidden" name="loudness" id="loudness" value="{{ defaults.loudness }}">
+        </div>
+        </div>
+        <div class="row">
+              <label><strong>BPM</strong></label>
               <div class="minmax">
                 <input type="number" step="any" min="20" max="250"
                        id="tempo_min" name="tempo_min"
@@ -414,6 +215,179 @@
               </div>
               <input type="hidden" id="tempo" name="tempo" value="{{ defaults.tempo }}">
             </div>
+      </section>
+
+      <section class="card filters">
+        <h2>Cosa ascoltare</h2>
+        <div class="filter-grid">
+        <!-- SONG QUERY -->
+        <div class="row">
+          <label><strong>Parti da una canzone</strong></label>
+
+          <div class="dc dc-left" style="margin-top:0;">
+            <label>
+              <input type="checkbox" id="enable_song_mode">
+              Cerca brani simili a questo
+            </label>
+          </div>
+
+          <input type="text" id="song_query" placeholder="Titolo o artista…" autocomplete="off" disabled>
+          <input type="hidden" id="song_track_id" name="track_id" value="">
+
+          <div id="song_suggestions" class="suggestions" style="display:none;"></div>
+        </div>
+
+        <!-- ARTISTS (include / exclude) -->
+        <div class="row">
+          <label><strong>Artisti</strong></label>
+
+          <div class="dual-filter">
+
+            <!-- INCLUDE -->
+            <div class="filter-col">
+              <span class="filter-label">Includi</span>
+
+              <input
+                type="text"
+                id="artist_query"
+                placeholder="Aggiungi artista…"
+                autocomplete="off"
+              >
+              <div id="artist_suggestions" class="suggestions" style="display:none;"></div>
+              <div id="artist_chips" class="chips"></div>
+
+              <input type="hidden" id="artists" name="artists"
+                     value="{{ defaults.artists if defaults.artists is defined else '' }}">
+              <input type="hidden" id="artist_weights" name="artist_weights"
+                     value="{{ defaults.artist_weights if defaults.artist_weights is defined else '' }}">
+            </div>
+
+            <!-- EXCLUDE -->
+            <div class="filter-col">
+              <span class="filter-label exclude">Escludi</span>
+
+              <input
+                type="text"
+                id="exclude_artist_query"
+                placeholder="Escludi artista…"
+                autocomplete="off"
+              >
+              <div id="exclude_artist_suggestions" class="suggestions" style="display:none;"></div>
+              <div id="exclude_artist_chips" class="chips"></div>
+
+              <input type="hidden" id="exclude_artists" name="exclude_artists"
+                     value="{{ defaults.exclude_artists if defaults.exclude_artists is defined else '' }}">
+            </div>
+
+          </div>
+        </div>
+
+        <!-- GENRES (include / exclude) -->
+        <div class="row">
+          <label><strong>Generi</strong></label>
+
+          <div class="dual-filter">
+
+            <!-- INCLUDE -->
+            <div class="filter-col">
+              <span class="filter-label">Includi</span>
+
+              <input
+                type="text"
+                id="genre_query"
+                placeholder="Aggiungi genere…"
+                autocomplete="off"
+              >
+              <div id="genre_suggestions" class="suggestions" style="display:none;"></div>
+              <div id="genre_chips" class="chips"></div>
+
+              <input type="hidden" id="genres" name="genres"
+                     value="{{ defaults.genres if defaults.genres is defined else '' }}">
+            </div>
+
+            <!-- EXCLUDE -->
+            <div class="filter-col">
+              <span class="filter-label exclude">Escludi</span>
+
+              <input
+                type="text"
+                id="exclude_genre_query"
+                placeholder="Escludi genere…"
+                autocomplete="off"
+              >
+              <div id="exclude_genre_suggestions" class="suggestions" style="display:none;"></div>
+              <div id="exclude_genre_chips" class="chips"></div>
+
+              <input type="hidden" id="exclude_genres" name="exclude_genres"
+                     value="{{ defaults.exclude_genres if defaults.exclude_genres is defined else '' }}">
+            </div>
+
+          </div>
+        </div>
+
+
+        <!-- KEYWORDS (include / exclude) -->
+        <div class="row">
+          <label><strong>Parole chiave</strong></label>
+
+          <div class="dual-filter">
+
+            <!-- INCLUDE -->
+            <div class="filter-col">
+              <span class="filter-label">Includi</span>
+
+              <input
+                type="text"
+                id="keyword_query"
+                placeholder="Aggiungi parola…"
+                autocomplete="off"
+              >
+              <div id="keyword_chips" class="chips"></div>
+
+              <input type="hidden" id="keywords" name="keywords"
+                     value="{{ defaults.keywords if defaults.keywords is defined else '' }}">
+            </div>
+
+            <!-- EXCLUDE -->
+            <div class="filter-col">
+              <span class="filter-label exclude">Escludi</span>
+
+              <input
+                type="text"
+                id="exclude_keyword_query"
+                placeholder="Escludi parola…"
+                autocomplete="off"
+              >
+              <div id="exclude_keyword_chips" class="chips"></div>
+
+              <input type="hidden" id="exclude_keywords" name="exclude_keywords"
+                     value="{{ defaults.exclude_keywords if defaults.exclude_keywords is defined else '' }}">
+            </div>
+
+          </div>
+        </div>
+        </div>
+      </section>
+
+      <section class="card region">
+        <div class="card-line"><h2>Da dove</h2><div class="region-controls">
+          <button type="button" class="btn secondary" id="clear_region">Azzera</button>
+          <span id="region_status"></span>
+
+          <input type="hidden" id="region_isos" name="region_isos"
+                 value="{{ defaults.region_isos if defaults.region_isos is defined else '' }}">
+        </div></div>
+        <div id="region_map_wrapper">
+          <div id="world_svg_host"></div>
+        </div>
+      </section>
+
+      <div class="advanced-row">
+          <!-- ADVANCED -->
+          <details class="advanced">
+            <summary>Opzioni avanzate</summary>
+
+          <div class="grid-2">
 
             <div class="row">
               <label><strong>Instrumentalness</strong></label>
@@ -476,7 +450,7 @@
             </div>
 
             <div class="row">
-              <label><strong>Year</strong></label>
+              <label><strong>Anno</strong></label>
               <div class="minmax">
                 <input
                   type="number"
@@ -502,21 +476,21 @@
             </div>
 
             <div class="row">
-              <label for="allow_explicit"><strong>Explicit</strong></label>
+              <label for="allow_explicit"><strong>Testi espliciti</strong></label>
               <select id="allow_explicit" name="allow_explicit">
                 <option value="0" {% if defaults.get("allow_explicit", 0)|int == 0 %}selected{% endif %}>No</option>
-                <option value="1" {% if defaults.get("allow_explicit", 0)|int == 1 %}selected{% endif %}>Yes</option>
+                <option value="1" {% if defaults.get("allow_explicit", 0)|int == 1 %}selected{% endif %}>Sì</option>
               </select>
             </div>
 
             <div class="row">
-              <label for="popularity_tier"><strong>Popularity</strong></label>
+              <label for="popularity_tier"><strong>Popolarità</strong></label>
               <select id="popularity_tier" name="popularity_tier">
-                <option value="" {% if (defaults.get("popularity_tier","") == "") %}selected{% endif %}>None</option>
-                <option value="mainstream" {% if defaults.get("popularity_tier","") == "mainstream" %}selected{% endif %}>Mainstream</option>
-                <option value="balanced" {% if defaults.get("popularity_tier","") == "balanced" %}selected{% endif %}>Balanced</option>
-                <option value="niche" {% if defaults.get("popularity_tier","") == "niche" %}selected{% endif %}>Niche</option>
-                <option value="deep" {% if defaults.get("popularity_tier","") == "deep" %}selected{% endif %}>Deep cuts</option>
+                <option value="" {% if (defaults.get("popularity_tier","") == "") %}selected{% endif %}>Tutte</option>
+                <option value="mainstream" {% if defaults.get("popularity_tier","") == "mainstream" %}selected{% endif %}>Molto noti</option>
+                <option value="balanced" {% if defaults.get("popularity_tier","") == "balanced" %}selected{% endif %}>Equilibrata</option>
+                <option value="niche" {% if defaults.get("popularity_tier","") == "niche" %}selected{% endif %}>Di nicchia</option>
+                <option value="deep" {% if defaults.get("popularity_tier","") == "deep" %}selected{% endif %}>Poco noti</option>
               </select>
             </div>
 
@@ -525,41 +499,41 @@
 
           <!-- PLANNER -->
           <details class="advanced planner-advanced">
-            <summary>Planner mode</summary>
+            <summary>Aggiungi al Planner</summary>
 
             <div class="grid-2">
 
               <div class="row">
-                <label><strong>Slot name</strong></label>
-                <input type="text" id="planner_slot_name" placeholder="e.g. Morning warm-up">
+                <label><strong>Nome fascia</strong></label>
+                <input type="text" id="planner_slot_name" placeholder="es. Aperitivo">
               </div>
 
               <div class="row">
-                <label><strong>Color</strong></label>
+                <label><strong>Colore</strong></label>
                 <div class="color-field">
                   <input type="color" id="planner_color" value="#77dd77">
                 </div>
               </div>
 
               <div class="row">
-                <label><strong>Start time</strong></label>
+                <label><strong>Inizio</strong></label>
                 <input type="time" id="planner_start" value="10:00">
               </div>
 
               <div class="row">
-                <label><strong>End time</strong></label>
+                <label><strong>Fine</strong></label>
                 <input type="time" id="planner_end" value="11:00">
               </div>
 
 
               <div class="row planner-start-date-row">
-                <label><strong>Planner start date</strong></label>
+                <label><strong>Data di inizio</strong></label>
                 <input type="date" id="planner_window_start">
               </div>
 
 
               <div class="row planner-weeks-row">
-                <label><strong>Weeks</strong></label>
+                <label><strong>Settimane</strong></label>
                 <select id="planner_weeks">
                   {# Planner grid shows 4 weeks (COLS=28 in planner.js) - occurrences beyond
                      that would silently never render, so this can't offer more than 4. #}
@@ -570,9 +544,9 @@
               </div>
 
               <div class="row planner-track-order-row">
-                <label><strong>Track order</strong></label>
+                <label><strong>Ordine dei brani</strong></label>
                 <select id="planner_track_order">
-                  <option value="default" selected>Default</option>
+                  <option value="default" selected>Predefinito</option>
                   <option value="tempo_asc">BPM ↑</option>
                   <option value="tempo_desc">BPM ↓</option>
                 </select>
@@ -581,9 +555,9 @@
 
 
               <div class="row planner-weekdays-row">
-                <label><strong>Weekdays</strong></label>
+                <label><strong>Giorni</strong></label>
                 <div id="planner_weekdayToggles" class="weekday-toggles">
-                  {% for wd,label in [(1,"Mon"),(2,"Tue"),(3,"Wed"),(4,"Thu"),(5,"Fri"),(6,"Sat"),(0,"Sun"), (7,"All")] %}
+                  {% for wd,label in [(1,"Lun"),(2,"Mar"),(3,"Mer"),(4,"Gio"),(5,"Ven"),(6,"Sab"),(0,"Dom"), (7,"Tutti")] %}
                     <button type="button"
                             class="wd-btn {% if wd in [1,2,3,4,5] %}active{% endif %}"
                             data-wd="{{ wd }}">
@@ -596,43 +570,40 @@
 
 
               <div class="row planner-cta">
-                <button type="button" class="btn" id="btn_add_to_planner">Add to planner</button>
+                <button type="button" class="btn" id="btn_add_to_planner">Aggiungi al Planner</button>
               </div>
 
             </div>
 
           </details>
+      </div>
 
-        </div>
-
-
-        <button class="btn" type="submit">Generate 50-song playlist</button>
-
+      <section class="card active-selection">
+        <h2>Il tuo riepilogo</h2>
+        <dl id="activeSelection"></dl>
         <div class="small-actions centered-actions">
-          <button type="button" class="mini-btn" id="download_json">
-            Download Playlist JSON
-          </button>
+            <button class="btn btn-lg" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Genera playlist</button>
+            <button type="button" class="mini-btn" id="btn_visualize">
+              Studia in Visualize
+            </button>
+            <button type="button" class="mini-btn" id="download_json">
+              Scarica playlist JSON
+            </button>
+  
+            <button type="button" class="mini-btn" id="btn_download_query">
+              Salva come preset
+            </button>
+          </div>
+      </section>
 
-          <button type="button" class="mini-btn" id="btn_download_query">
-            Download preset template
-          </button>
-        </div>
-
-
-        <div id="loading-screen" class="loading-screen is-hidden">
-          <div class="loading-box">
-            <img
-              src="{{ url_for('static', filename='img/drum.gif') }}"
-              class="loading-gif"
-              alt="Loading"
-            >
-            <div class="loading-text">Generating Playlist</div>
+      <div id="loading-screen" class="loading-screen is-hidden" role="status" aria-hidden="true">
+          <canvas id="loaderPulse" aria-hidden="true"></canvas>
+          <div class="loading-copy">
+            <div class="loading-text" id="loadingText">Creo la playlist</div>
+            <div class="loading-sub" id="loadingSub"></div>
           </div>
         </div>
-
-
-      </form>
-    </section>
+    </form>
 
     <section id="results" class="results">
       {% if message %}
@@ -640,60 +611,22 @@
       {% endif %}
 
       {% if results %}
-        <div class="criteria">
-          <strong>Your criteria:</strong>
-          <span>
-            Danceability
-            {{
-              ((defaults.danceability_min if defaults.danceability_min is defined else defaults.danceability) * 100) | round(0)
-            }}–{{
-              ((defaults.danceability_max if defaults.danceability_max is defined else defaults.danceability) * 100) | round(0)
-            }}
-            |
-            Energy
-            {{
-              ((defaults.energy_min if defaults.energy_min is defined else defaults.energy) * 100) | round(0)
-            }}–{{
-              ((defaults.energy_max if defaults.energy_max is defined else defaults.energy) * 100) | round(0)
-            }}
-            | Loudness
-            {{ "%.1f"|format(defaults.loudness_min) if defaults.loudness_min is not none and defaults.loudness_min != "" else "" }}
-            –{{ "%.1f"|format(defaults.loudness_max) if defaults.loudness_max is not none and defaults.loudness_max != "" else "" }}
-            |
-            Mood
-            {{
-              ((defaults.valence_min if defaults.valence_min is defined else defaults.valence) * 100) | round(0)
-            }}–{{
-              ((defaults.valence_max if defaults.valence_max is defined else defaults.valence) * 100) | round(0)
-            }}
-            | 
-            Year
-            {{ defaults.year_min|float|int if defaults.year_min else '' }}–
-            {{ defaults.year_max|float|int if defaults.year_max else 2026 }}
-            | 
-            {% if defaults.region_isos %}
-                Region {{ defaults.region_isos }}
-              {% else %}
-                {% set glist = (defaults.genres or "").split(",") if defaults.genres else [] %}
-                {% if glist|length == 0 %}
-                  Genres All
-                {% else %}
-                  Genres {{ glist[:8] | join(", ") }}{% if glist|length > 8 %} (+{{ glist|length - 8 }}){% endif %}
-                {% endif %}
-              {% endif %}
-            |
-            Artists {{ defaults.artists if defaults.artists else "All" }}
-          </span>
-        </div>
+        <header class="results-head">
+          <div><h2>La tua playlist</h2><p class="results-stats" id="resultsStats" aria-live="polite"></p></div>
+        </header>
+        <figure class="flow-chart">
+          <figcaption><span class="key key-bpm">BPM</span><span class="key key-energy">Energia</span><span class="flow-note">Andamento nell'ordine in cui vedi i brani</span></figcaption>
+          <svg id="flowChart" role="img" aria-label="Andamento di BPM ed energia della playlist"></svg>
+        </figure>
 
         <div class="table-wrap">
           <table class="song-table">
             <thead>
               <tr>
                 <th></th>
-                <th>Song</th>
-                <th>Artist</th>
-                <th>Genre</th>
+                <th>Brano</th>
+                <th>Artista</th>
+                <th>Genere</th>
                 <th class="bpm-sort">
                   BPM <span class="bpm-arrow">↕</span>
                 </th>
@@ -702,20 +635,20 @@
             </thead>
             <tbody>
               {% for r in results %}
-              <tr data-bpm="{{ r.get('bpm', 0) }}">
+              <tr data-bpm="{{ r.get('bpm', 0) }}" data-energy="{{ r.get('energy', '') }}" data-valence="{{ r.get('valence', '') }}" data-danceability="{{ r.get('danceability', '') }}">
                 <td style="text-align:center; width:36px;">
                   <input
                     type="checkbox"
                     class="include-track"
                     checked
                     data-track-id="{{ r.get('track_id','') }}"
-                    aria-label="Include track">
+                    aria-label="Includi {{ r.get('track_name','') }}">
                 </td>
-                <td>{{ r.get("track_name","") }}</td>
-                <td>{{ r.get("artists","") }}</td>
-                <td>{{ r.get("track_genre","") }}</td>
+                <td class="cell-title">{{ r.get("track_name","") }}</td>
+                <td class="cell-text">{{ r.get("artists","") }}</td>
+                <td class="cell-text">{{ r.get("track_genre","") }}</td>
                 <td>{{ r.get("bpm", "-") }}</td>
-                <td>{{ "%.2f"|format(r.get("match", 0)) if r.get("match", None) is not none else "" }}</td>
+                <td>{{ "%.0f"|format(r.get("match", 0)) if r.get("match", None) is not none else "" }}</td>
               </tr>
               {% endfor %}
             </tbody>
@@ -728,10 +661,10 @@
               type="text"
               id="spotify_playlist_name"
               class="spotify-name-input"
-              placeholder="Playlist name"
+              placeholder="Nome della playlist"
             >
             <button class="btn spotify" type="button" id="btn_spotify_add" disabled>
-              Add to Spotify
+              Crea su Spotify
             </button>
           </div>
 
@@ -739,8 +672,13 @@
         </div>
 
       {% else %}
-        <p class="hint">Choose your criteria and generate a playlist.</p>
+        <p class="hint">Scegli il suono e genera la playlist: la vedrai qui.</p>
       {% endif %}
+    </section>
+
+    <section class="card week" id="weekCard" hidden>
+      <div class="card-line"><h2>La settimana prende ritmo.</h2><a class="link-arrow" href="{{ url_for('planner.index') }}">Apri Planner →</a></div>
+      <div class="week-grid" id="weekGrid"></div>
     </section>
   </main>
 
@@ -786,6 +724,7 @@
   <script src="{{ url_for('static', filename='js/main.js') }}"></script>
   <script src="{{ url_for('static', filename='js/discovery_to_planner.js') }}"></script>
   <script src="{{ url_for('static', filename='js/spotify.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/discovery_ui.js') }}"></script>
 
 </body>
 </html>

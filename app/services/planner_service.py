@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+import numpy as np
 import pandas as pd
 
 from app.services.presets import PRESETS
@@ -566,6 +567,7 @@ class PlannerService:
         target_pool_size = min(target_pool_size, 50000)
 
         strict_pool = self.rec.build_pool(
+            tracks_needed=int(total_needed) + len(exclude_track_ids),
             user_input=req.user_input,
             universe_idx=strict_universe_idx,
             pool_size=target_pool_size,
@@ -590,6 +592,7 @@ class PlannerService:
 
         strict_ranked = self.rec.recommend_from_pool(
             user_input=req.user_input,
+            ranges=req.ranges,
             pool_idx=strict_pool_idx,
             k=min(len(strict_pool_idx), target_pool_size),
             max_per_artist=999999,
@@ -650,6 +653,7 @@ class PlannerService:
         )
 
         wide_pool = self.rec.build_pool(
+            tracks_needed=int(total_needed) + len(exclude_track_ids),
             user_input=req.user_input,
             universe_idx=wide_universe_idx,
             pool_size=target_pool_size,
@@ -674,6 +678,7 @@ class PlannerService:
 
             wide_ranked = self.rec.recommend_from_pool(
                 user_input=req.user_input,
+                ranges=req.ranges,
                 pool_idx=wide_pool_idx,
                 k=min(len(wide_pool_idx), target_pool_size),
                 max_per_artist=999999,
@@ -713,7 +718,13 @@ class PlannerService:
         else:
             pool2["match"] = 0.0
 
-        pool2 = pool2.sort_values(["match", "popularity"], ascending=[False, False]).reset_index(drop=True)
+        # Tracks inside the requested limits always come before the ones let in by widening them
+        rows = np.unique(np.concatenate([
+            p["_row_idx"].to_numpy(dtype=np.int64)
+            for p in (strict_pool, wide_pool) if p is not None and "_row_idx" in p.columns]))
+        inside = self.rec._filter_by_ranges(rows, self.rec._normalize_ranges(req.ranges))
+        pool2["in_range"] = pool2["track_id"].isin(self.rec.df["track_id"].iloc[inside])
+        pool2 = pool2.sort_values(["in_range", "match", "popularity"], ascending=False).reset_index(drop=True)
         return pool2
 
     def _split_popularity_buckets(self, pool_df: pd.DataFrame) -> Dict[str, pd.DataFrame]:
@@ -831,7 +842,9 @@ class PlannerService:
         if pool_df is None or pool_df.empty:
             return {d: [] for d in day_isos}
 
-        buckets = self._split_popularity_buckets(pool_df)
+        # The rest of the pool (outside the limits) only fills what is still missing, in pass 2
+        first = pool_df[pool_df["in_range"]] if "in_range" in pool_df.columns else pool_df
+        buckets = self._split_popularity_buckets(first)
         bucket_order = self._bucket_quota_for_k(k)
 
         used_track_ids: Set[str] = set()

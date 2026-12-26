@@ -18,7 +18,7 @@
   const DEFAULT_MAX_PER_ARTIST = 2;
   const DEFAULT_COOLDOWN_DAYS = 2;
 
-  const WEEKDAY_IT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const WEEKDAY_IT = ["Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab"];
 
   // DOM
   const daysHead = document.getElementById("daysHead");
@@ -467,7 +467,7 @@
     selected = { slotId: null, dayISO: null };
     localStorage.removeItem(LS_PLAN_KEY);
     rebuildEverything();
-    renderSidebarEmpty("Planner resettato.");
+    renderSidebarEmpty("Piano svuotato.");
     setDebug("—");
   }
 
@@ -512,6 +512,7 @@
       const el = document.createElement("div");
       el.className = "cal-day-head";
       el.textContent = `${WEEKDAY_IT[d.getDay()]} ${pad2(d.getDate())}/${pad2(d.getMonth()+1)}`;
+      if (fmtLocalISODate(d) === fmtLocalISODate(todayStart())) el.classList.add("is-today");
       daysHead.appendChild(el);
     }
   }
@@ -799,6 +800,27 @@
         // translucent color
         const alpha = getCssNumber("--slot-alpha", 0.18);
         block.style.background = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
+        block.style.setProperty("--block-color", `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`);
+        // Presentation only: retain the same slot IDs, dates and drag handlers.
+        const label = document.createElement("span");
+        label.className = "block-label";
+        label.textContent = safeText(slot.name, "Fascia");
+        const time = document.createElement("span");
+        time.className = "block-time";
+        time.textContent = `${slot.start}–${slot.end}`;
+        block.append(label, time);
+        block.classList.toggle("is-compact", height < 46);
+        block.title = `${label.textContent} · ${dayISO} · ${time.textContent}`;
+        block.tabIndex = 0;
+        block.setAttribute("role", "button");
+        block.setAttribute("aria-label", block.title);
+        block.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            block.click();
+            blocksLayer.querySelector(`.p-block[data-col="${c}"].is-selected`)?.focus();
+          }
+        });
 
         // selected highlight (by day + slot)
         if (selected.slotId === slotId && selected.dayISO) {
@@ -840,6 +862,8 @@
     renderSidebarSlots();
     renderSummary();
     updateWindowLabel();
+    renderCalendarEmpty();
+    updateViewDateLabel();
   }
 
   // ---------------- Sidebar rendering ----------------
@@ -914,7 +938,9 @@
   function renderSidebarEmpty(msg) {
     if (slotPeriod) slotPeriod.textContent = "—";
     if (slotTimeInfo) slotTimeInfo.textContent = msg || "—";
-    if (slotPlaylistList) slotPlaylistList.innerHTML = `<div class="hint">—</div>`;
+    if (slotPlaylistList) slotPlaylistList.innerHTML = `<div class="hint">Seleziona una fascia per vedere i brani.</div>`;
+    [slotTracks, slotEnergy, slotMood, slotDance, slotBpm, document.getElementById("slotDuration")].forEach(el => { if (el) el.textContent = "—"; });
+    if (slotGenres) slotGenres.innerHTML = `<li class="hint">—</li>`;
   }
 
   function applySelectedSlotToEditor(slot, dayISO = null) {
@@ -922,6 +948,11 @@
       if (slotColorEdit) slotColorEdit.value = slot.color || "#FFD403";
     } catch {}
 
+    const duration = document.getElementById("slotDuration");
+    if (duration) {
+      const minutes = timeToMin(slot.end) - timeToMin(slot.start);
+      duration.textContent = `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
+    }
     const playlist = dayISO ? getEnabledPlaylist(slot, dayISO) : [];
     const stats = computePlaylistStats(playlist);
 
@@ -1050,7 +1081,7 @@ async function loadCandidatesForSelectedSlot() {
   const excludeTrackIds = Array.from(getAllUsedTrackIds());
 
   if (candidatePoolTitle) {
-    candidatePoolTitle.textContent = `Candidates for ${safeText(slot.name, "Slot")} • ${dayISO}`;
+    candidatePoolTitle.textContent = `Candidati per ${safeText(slot.name, "Slot")} • ${dayISO}`;
   }
 
   try {
@@ -1093,10 +1124,10 @@ async function loadCandidatesForSelectedSlot() {
     if (!slotId || !dayISO || !slot) {
       candidateResultsBody.innerHTML = `
         <tr class="candidate-empty-row">
-          <td colspan="9">No slot selected yet.</td>
+          <td colspan="9">Nessuna fascia selezionata.</td>
         </tr>
       `;
-      candidateResultsCount.textContent = "0 candidates";
+      candidateResultsCount.textContent = "0 candidati";
       return;
     }
 
@@ -1106,7 +1137,7 @@ async function loadCandidatesForSelectedSlot() {
           <td colspan="9">${escapeHtml(errorMsg)}</td>
         </tr>
       `;
-      candidateResultsCount.textContent = "0 candidates";
+      candidateResultsCount.textContent = "0 candidati";
       return;
     }
 
@@ -1180,10 +1211,10 @@ async function loadCandidatesForSelectedSlot() {
     if (!rows.length) {
       candidateResultsBody.innerHTML = `
         <tr class="candidate-empty-row">
-          <td colspan="9">No candidates match the current filters.</td>
+          <td colspan="9">Nessun candidato con questi filtri.</td>
         </tr>
       `;
-      candidateResultsCount.textContent = "0 candidates";
+      candidateResultsCount.textContent = "0 candidati";
       return;
     }
 
@@ -1204,15 +1235,15 @@ async function loadCandidatesForSelectedSlot() {
           <td>
             ${
               alreadyInDay
-                ? `<span class="hint">Added</span>`
-                : `<button class="candidate-add-btn" type="button" data-track-id="${escapeHtml(id)}">+ Add</button>`
+                ? `<span class="hint">Aggiunto</span>`
+                : `<button class="candidate-add-btn" type="button" data-track-id="${escapeHtml(id)}">+ Aggiungi</button>`
             }
           </td>
         </tr>
       `;
     }).join("");
 
-    candidateResultsCount.textContent = `${rows.length} candidates`;
+    candidateResultsCount.textContent = `${rows.length} candidati`;
 
     candidateResultsBody.querySelectorAll(".candidate-add-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1278,18 +1309,18 @@ async function loadCandidatesForSelectedSlot() {
 
     if (mode === "bpm_asc") {
       slotSortIndicator.textContent = "▲";
-      slotSortIndicator.title = "BPM ascending";
+      slotSortIndicator.title = "BPM crescenti";
       return;
     }
 
     if (mode === "bpm_desc") {
       slotSortIndicator.textContent = "▼";
-      slotSortIndicator.title = "BPM descending";
+      slotSortIndicator.title = "BPM decrescenti";
       return;
     }
 
     slotSortIndicator.textContent = "•";
-    slotSortIndicator.title = "Random order";
+    slotSortIndicator.title = "Ordine casuale";
   }
 
 
@@ -1314,13 +1345,13 @@ async function loadCandidatesForSelectedSlot() {
 
     if (!playlist.length) {
       if (slotPlaylistList) {
-        slotPlaylistList.innerHTML = `<div class="hint">No songs assigned for this day.</div>`;
+        slotPlaylistList.innerHTML = `<div class="hint">Nessun brano per questo giorno.</div>`;
       }
       return;
     }
 
     slotPlaylistList.innerHTML = sortedPlaylist.map((x, i) => {
-      const title = safeText(x.title ?? x.track_name ?? x.name, "(untitled)");
+      const title = safeText(x.title ?? x.track_name ?? x.name, "(senza titolo)");
       const artist = safeText(x.artist ?? x.artists, "");
       const bpm = (x.bpm != null && x.bpm !== "")
         ? `<span class="muted"> • ${escapeHtml(String(Math.round(Number(x.bpm))))} BPM</span>`
@@ -1333,8 +1364,8 @@ async function loadCandidatesForSelectedSlot() {
               type="button"
               class="pl-remove-btn ${window.isSlotEditMode ? "" : "is-hidden"}"
               data-track-index="${i}"
-              aria-label="Remove track"
-              title="Remove track"
+              aria-label="Togli brano"
+              title="Togli brano"
             >×</button>
 
             <span class="pl-item-text">
@@ -1377,7 +1408,7 @@ async function loadCandidatesForSelectedSlot() {
     if (!slotId) {
       selected = { slotId: null, dayISO: null };
       repaintAll();
-      renderSidebarEmpty("Empty cell: no playlist at this time.");
+      renderSidebarEmpty("Nessuna playlist a quest'ora.");
       return;
     }
 
@@ -1385,7 +1416,7 @@ async function loadCandidatesForSelectedSlot() {
     if (!slot) {
       selected = { slotId: null, dayISO: null };
       repaintAll();
-      renderSidebarEmpty("Missing slot (corrupted state).");
+      renderSidebarEmpty("Fascia non trovata.");
       return;
     }
 
@@ -1414,7 +1445,7 @@ async function loadCandidatesForSelectedSlot() {
     }
 
     const ok = confirm(
-      `Delete slot "${slots[slotId].name}"?\n\nThis operation cannot be undone.`
+      `Eliminare la fascia "${slots[slotId].name}"?\n\nL'operazione non si può annullare.`
     );
 
     if (!ok) return;
@@ -1430,7 +1461,7 @@ async function loadCandidatesForSelectedSlot() {
 
     rebuildEverything();
 
-    renderSidebarEmpty("Slot deleted.");
+    renderSidebarEmpty("Fascia eliminata.");
   }
 
   // ---------------- Slot editor events ----------------
@@ -1483,7 +1514,7 @@ async function loadCandidatesForSelectedSlot() {
   async function exportTimetableJSON() {
     const slotIds = Object.keys(slots);
     if (!slotIds.length) {
-      renderSidebarEmpty("Nothing to export: add slots from Discovery.");
+      renderSidebarEmpty("Niente da esportare: aggiungi fasce da Discovery.");
       return;
     }
 
@@ -1569,7 +1600,7 @@ async function loadCandidatesForSelectedSlot() {
     const raw = localStorage.getItem("sisma_planner_spotify_export");
 
     if (!raw) {
-      window.alert("No Spotify planning export found. Send the planner to Spotify first.");
+      window.alert("Prima esporta il piano su Spotify.");
       return;
     }
 
@@ -1578,12 +1609,12 @@ async function loadCandidatesForSelectedSlot() {
     try {
       created = JSON.parse(raw);
     } catch {
-      window.alert("Spotify planning export is corrupted. Send the planner to Spotify again.");
+      window.alert("I dati dell'esportazione sono danneggiati: esporta di nuovo su Spotify.");
       return;
     }
 
     if (!Array.isArray(created) || !created.length) {
-      window.alert("No Spotify playlists found to export.");
+      window.alert("Nessuna playlist Spotify da esportare.");
       return;
     }
 
@@ -1632,7 +1663,7 @@ async function loadCandidatesForSelectedSlot() {
       .join(", ");
 
     return window.confirm(
-      `This slot overlaps with existing slots: ${names}. Do you want to overwrite them?`
+      `Questa fascia si sovrappone a: ${names}. Vuoi sostituirle?`
     );
   }
 
@@ -1709,7 +1740,7 @@ async function loadCandidatesForSelectedSlot() {
 
     const items = Array.isArray(payload.items) ? payload.items : null;
     if (!items || !items.length) {
-      throw new Error("The file contains no items to import.");
+      throw new Error("Il file non contiene fasce da importare.");
     }
 
     const importedStartDateISO = safeText(payload.window_start, "");
@@ -1718,7 +1749,7 @@ async function loadCandidatesForSelectedSlot() {
       : getStartOfWeekMonday(todayStart());
 
     if (Number.isNaN(importedStartDate.getTime())) {
-      throw new Error("Invalid window_start in JSON.");
+      throw new Error("Data di inizio non valida nel JSON.");
     }
 
     const grouped = {};
@@ -1793,7 +1824,7 @@ async function loadCandidatesForSelectedSlot() {
     try {
       payload = JSON.parse(text);
     } catch {
-      window.alert("The selected file is not valid JSON.");
+      window.alert("Il file scelto non è un JSON valido.");
       return;
     }
 
@@ -1801,7 +1832,7 @@ async function loadCandidatesForSelectedSlot() {
       importPlanFromTimetablePayload(payload);
     } catch (err) {
       console.error(err);
-      window.alert(err?.message || "Unable to load planner from this file.");
+      window.alert(err?.message || "Impossibile caricare il piano da questo file.");
     }
   }
 
@@ -1937,18 +1968,23 @@ async function loadCandidatesForSelectedSlot() {
         window.isSlotEditMode = true;
 
         if (title) {
-          title.textContent = "Select a slot to inspect candidates";
+          title.textContent = "Seleziona una fascia per esplorare i candidati";
         }
 
         if (subtitle) {
           subtitle.textContent = "Click a slot in the calendar to inspect candidates and refine the playlist manually.";
         }
 
-        btnEdit.textContent = "Close";
+        btnEdit.textContent = "Chiudi";
+        // The calendar gets shorter: keep the selected block in view.
+        requestAnimationFrame(() => {
+          const block = document.querySelector(".p-block.is-selected");
+          if (block && gridScroll) gridScroll.scrollTop = Math.max(0, block.offsetTop - 30);
+        });
       } else {
         panel.classList.add("is-hidden");
         window.isSlotEditMode = false;
-        btnEdit.textContent = "Edit";
+        btnEdit.textContent = "Modifica";
       }
 
       renderSelectedSlotPlaylist();
@@ -1994,7 +2030,75 @@ async function loadCandidatesForSelectedSlot() {
       // sync header horizontal scroll by translating it
       const x = gridScroll.scrollLeft;
       daysHead.style.transform = `translateX(${-x}px)`;
+      if (timeCol) timeCol.style.setProperty("--time-offset", `${-gridScroll.scrollTop}px`);
+      updateViewDateLabel();
     }, { passive: true });
+  }
+
+  // ---------------- View controls (do not mutate the plan window) ----------------
+  let overviewMode = false;
+  function updateViewDateLabel() {
+    if (!gridScroll || !startDate) return;
+    const label = document.getElementById("viewDateLabel");
+    const width = cssVarPx("--day-col-w", 118);
+    const week = Math.min(3, Math.max(0, Math.floor((gridScroll.scrollLeft + width / 2) / (width * 7))));
+    const first = new Date(startDate);
+    first.setDate(first.getDate() + (overviewMode ? 0 : week * 7));
+    const last = new Date(first);
+    last.setDate(last.getDate() + (overviewMode ? 27 : 6));
+    if (label) label.textContent = `${first.toLocaleDateString("it-IT", {day:"numeric", month:"short"})} – ${last.toLocaleDateString("it-IT", {day:"numeric", month:"short"})}`;
+    const prev = document.getElementById("btnPrevView");
+    const next = document.getElementById("btnNextView");
+    if (prev) prev.disabled = gridScroll.scrollLeft < 1;
+    if (next) next.disabled = gridScroll.scrollLeft >= gridScroll.scrollWidth - gridScroll.clientWidth - 2;
+  }
+  function fitCalendarView() {
+    if (!gridScroll || !gridScroll.clientWidth) return;
+    const oldWidth = cssVarPx("--day-col-w", 118);
+    const position = gridScroll.scrollLeft / oldWidth;
+    const minWidth = overviewMode ? 90 : 92;
+    const width = Math.max(minWidth, gridScroll.clientWidth / (overviewMode ? COLS : 7));
+    document.documentElement.style.setProperty("--day-col-w", `${width}px`);
+    gridScroll.scrollLeft = position * width;
+    daysHead.style.transform = `translateX(${-gridScroll.scrollLeft}px)`;
+    renderBlocksOverlay();
+    updateViewDateLabel();
+  }
+  function renderCalendarEmpty() {
+    if (!gridScroll) return;
+    gridScroll.querySelector(".calendar-empty")?.remove();
+    if (Object.keys(slots).length) return;
+    const box = document.createElement("div");
+    box.className = "calendar-empty";
+    const title = document.createElement("strong");
+    title.textContent = "La tua settimana, da comporre.";
+    const description = document.createElement("p");
+    description.textContent = "Crea una fascia dal Discovery oppure importa un piano JSON. Le tue playlist appariranno qui.";
+    const link = document.createElement("a");
+    link.href = document.querySelector('.sisma-nav-link[href]')?.href || "/";
+    link.textContent = "Apri Discovery";
+    box.append(title, description, link);
+    gridScroll.appendChild(box);
+  }
+  function initCalendarView() {
+    const weekButton = document.getElementById("btnWeekView");
+    const overviewButton = document.getElementById("btnOverviewView");
+    function chooseView(overview) {
+      overviewMode = overview;
+      [[weekButton,!overview],[overviewButton,overview]].forEach(([button,active]) => {
+        if (!button) return;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-pressed", String(active));
+      });
+      fitCalendarView();
+    }
+    weekButton?.addEventListener("click", () => chooseView(false));
+    overviewButton?.addEventListener("click", () => chooseView(true));
+    document.getElementById("btnPrevView")?.addEventListener("click", () => gridScroll.scrollBy({left:-7*cssVarPx("--day-col-w",118),behavior:"auto"}));
+    document.getElementById("btnNextView")?.addEventListener("click", () => gridScroll.scrollBy({left:7*cssVarPx("--day-col-w",118),behavior:"auto"}));
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(fitCalendarView).observe(gridScroll);
+    else window.addEventListener("resize", fitCalendarView);
+    fitCalendarView();
   }
 
   // ---------------- Init ----------------
@@ -2012,6 +2116,7 @@ async function loadCandidatesForSelectedSlot() {
   bindScrollSync();
   initCandidatePoolEditMode();
   initSlotPlaylistSort();
+  initCalendarView();
 
   // events
   if (slotColorEdit) slotColorEdit.addEventListener("input", onSlotEditorChange);
@@ -2083,7 +2188,7 @@ async function loadCandidatesForSelectedSlot() {
   if (btnHideUsedTracks) {
     btnHideUsedTracks.addEventListener("click", () => {
       hideUsedCandidates = !hideUsedCandidates;
-      btnHideUsedTracks.textContent = hideUsedCandidates ? "Show used" : "Hide used";
+      btnHideUsedTracks.textContent = hideUsedCandidates ? "Mostra usati" : "Nascondi usati";
       renderCandidateResults();
     });
   }

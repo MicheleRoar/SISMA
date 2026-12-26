@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="it" data-theme="light">
+<html lang="it" data-theme="sisma">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -7,25 +7,17 @@
 
   <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/extender.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sisma-ui.css') }}">
 </head>
 
-<body>
+<body class="sisma-app extender-page">
+  {% set active_page = "extender" %}
+  {% include "components/navigation.html" %}
   <div class="wrap">
 
-    <header class="planner-header">
-      <div class="brand">
-        <div class="logo">SISMA</div>
-        <div class="subtitle">Extender</div>
-      </div>
+    <header class="sisma-heading"><div class="sisma-topline"><span>WORKSPACE / <strong>EXTENDER</strong></span></div><div class="sisma-heading-row"><div><h1>Nuovi suoni, più possibilità.</h1><p>Arricchisci il catalogo che alimenta Discovery e Planner.</p></div></div></header>
 
-      <nav class="tabs">
-        <a class="tab" href="{{ url_for('discovery.index') }}">Discovery</a>
-        <a class="tab" href="{{ url_for('planner.index') }}">Planner</a>
-        <a class="tab active" href="{{ url_for('extender.index') }}">Extender</a>
-      </nav>
-    </header>
-
-    <main class="extender-workspace">
+    <main class="extender-workspace" id="workspace">
 
       <section class="card">
         <h2>Estendi il dataset</h2>

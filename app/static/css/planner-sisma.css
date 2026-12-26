@@ -1,0 +1,134 @@
+/* Graphite Planner layout. Base planner.css remains intact for compatibility. */
+:root {--sidebar-w:340px;--layout-gap:18px;--row-h:25px;--day-col-w:118px;--head-h:56px;--time-col-w:58px;--slot-alpha:.28;--slot-alpha-hover:.38;--pool-h:330px;--radius-xl:14px;--radius-lg:12px;--shadow-soft:none;--shadow-inset:none}
+html:has(.planner-page),.planner-page {height:100%;overflow:hidden}
+.planner-page .wrap.planner-wrap {display:flex;flex-direction:column;gap:24px;height:100dvh;min-height:0;padding:26px 24px 20px;overflow:hidden}
+.planner-page .sisma-heading {flex:0 0 auto}
+.planner-page .planner-workspace {display:grid;grid-template-columns:minmax(0,1fr) var(--sidebar-w);grid-template-rows:minmax(0,1fr);grid-template-areas:"calendar sidebar";flex:1;min-height:0;height:auto;overflow:hidden;gap:18px}
+.planner-page .planner-workspace:has(.candidate-pool-panel:not(.is-hidden)) {grid-template-rows:minmax(240px,1fr) var(--pool-h);grid-template-areas:"calendar sidebar" "pool sidebar"}
+.calendar-column {grid-area:calendar;display:flex;flex-direction:column;gap:14px;min-height:0;min-width:0}
+.calendar-toolbar {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:12px;flex-shrink:0}
+.calendar-dates {display:flex;align-items:center;gap:12px}
+#viewDateLabel {font-size:.875rem;font-weight:650;font-variant-numeric:tabular-nums;min-width:130px;text-align:center}
+.icon-button {background:transparent;border:1px solid var(--line);color:var(--text);font-size:1.5rem;line-height:1;width:32px;height:34px;border-radius:7px;cursor:pointer}
+.icon-button:disabled {opacity:.3;cursor:default}
+.calendar-view-switch {display:flex;border:1px solid var(--line);border-radius:99px;padding:3px}
+.calendar-view-switch button {background:transparent;border:0;color:var(--muted);padding:6px 12px;border-radius:99px;font-size:.8125rem;white-space:nowrap;cursor:pointer}
+.calendar-view-switch button.is-active {background:var(--accent);color:#13170a;font-weight:700}
+.calendar-toolbar a.btn {text-decoration:none;font-size:.8125rem;min-height:34px;padding:7px 10px}
+.planner-page .planner-calendar {height:auto;flex:1;min-height:200px;background:var(--card)}
+.calendar-footer {display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--muted);font-size:.75rem;padding:0 4px;flex-shrink:0}
+.text-button {background:none;border:0;color:var(--muted);padding:6px 0;cursor:pointer;font-size:.8125rem}
+.text-button.danger {color:var(--danger)}
+.planner-page .planner-panel {background:var(--card);padding:20px 16px;gap:18px}
+.planner-page .panel-head h2 {font-size:1.125rem;letter-spacing:-.025em}
+.planner-page .panel-sub {font-size:.75rem;font-weight:400;margin-top:8px}
+.planner-page .planner-panel-scroll {padding-right:4px;gap:20px}
+.planner-page .panel-section {padding:0 0 18px;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none}
+.planner-page .section-title {font-size:.875rem;font-weight:650;letter-spacing:0;text-transform:none;color:var(--text);margin-bottom:14px}
+.planner-page .section-title.small {font-size:.8125rem;margin-top:10px}
+.planner-page .slot-period {font-size:1.125rem;color:var(--text);line-height:1.3}
+.planner-page .slot-period::after {content:none}
+.planner-page .slot-time {font-size:.8125rem;color:var(--muted);margin-top:6px;font-weight:500}
+.planner-page .slot-delete-btn {color:var(--danger);background:transparent;border:1px solid #61433f;border-radius:7px;font-size:.75rem;padding:0 8px;min-height:32px}
+.planner-page .slot-delete-btn:hover {background:#36211e;border-color:var(--danger)}
+.slot-duration {display:flex;justify-content:space-between;color:var(--muted);font-size:.8125rem;padding:8px 0}
+.slot-duration span {color:var(--text);font-variant-numeric:tabular-nums}
+.planner-page .slot-stats {gap:8px 12px;margin-top:2px}
+.planner-page .stat-row {background:#191f23;border:1px solid var(--line-soft);border-radius:8px;padding:10px 12px}
+.planner-page .stat-row span:first-child,.planner-page .stat-row label {color:var(--muted);font-size:.75rem;text-transform:none;letter-spacing:0;font-weight:500;margin:0 0 6px}
+.planner-page .stat-row span:last-child {color:var(--text);font-size:1rem;font-variant-numeric:tabular-nums;font-weight:600}
+.planner-page .stat-bpm {border-color:#59613b;background:#22281c}
+.planner-page .stat-color .color-box {width:46px;height:25px;border-color:var(--line);border-radius:6px;margin:6px 0 0}
+.planner-page .slot-genres li {background:var(--panel);border-color:var(--line);color:#c4cacf;font-size:.75rem;font-weight:500;white-space:normal}
+.planner-page .section-head-inline {flex-wrap:wrap;gap:10px}
+.planner-page .playlist-toolbar {gap:6px}
+.planner-page .btn-xs {width:auto;min-height:30px;height:auto;font-size:.75rem;padding:5px 10px;border-radius:7px}
+.planner-page .pl-item {border:0;border-bottom:1px solid var(--line-soft);border-radius:0;background:transparent;padding:0}
+.planner-page .pl-item-row {padding:12px 0;align-items:center;gap:8px}
+.planner-page .pl-item-row:hover {background:#1b2226}
+.planner-page .pl-item-text {font-size:.8125rem;font-weight:500;line-height:1.6;overflow-wrap:anywhere}
+.planner-page .pl-item-text .muted {font-size:.75rem;white-space:nowrap}
+.planner-page .pl-remove-btn {background:#37221f;color:#ff9185;width:24px;height:24px;border-radius:5px}
+.planner-page .publish-actions-grid {gap:8px}
+.planner-page .publish-actions-grid .btn {min-height:38px;font-size:.75rem;padding:8px}
+.planner-page .publish-box .spotify-status {font-size:.8125rem;margin-bottom:12px}
+.planner-page .cal-top {background:var(--card);box-shadow:none}
+.planner-page .cal-time-col {background:var(--card);overflow:hidden;position:relative}
+.planner-page .cal-time-row {font-size:.75rem;font-variant-numeric:tabular-nums;font-weight:500;padding-top:4px;border:0}
+.planner-page .cal-day-head {font-size:.8125rem;font-weight:600;border-color:var(--line-soft)}
+.planner-page .cal-day-head.is-today {color:var(--accent);border-bottom:2px solid var(--accent)}
+.planner-page .cal-grid-scroll {scrollbar-gutter:auto;scrollbar-width:thin}
+.planner-page .p-cell {border-color:#252e34}
+.planner-page .p-cell:hover {background:#d9ff6509}
+.planner-page .p-block {border:1px solid #ffffff16;border-left:3px solid var(--block-color,var(--accent));border-radius:7px;overflow:hidden;padding:8px;box-shadow:none;color:#f8faf4}
+.planner-page .p-block.is-selected {outline-color:var(--accent);box-shadow:none}
+.block-label {display:block;font-size:.8125rem;font-weight:700;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.block-time {display:block;font-size:.75rem;line-height:1.3;margin-top:5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.planner-page .p-block.is-compact {padding-top:3px;padding-bottom:2px}
+.planner-page .p-block.is-compact .block-time {display:none}
+.calendar-empty {position:absolute;top:100px;left:40px;width:310px;max-width:calc(100% - 60px);padding:24px;background:var(--card);border:1px solid var(--line);border-radius:12px;z-index:2;box-shadow:0 12px 50px #0008}
+.calendar-empty strong {font-size:1.2rem;display:block;margin-bottom:8px}
+.calendar-empty p {font-size:.875rem;color:var(--muted);line-height:1.6;margin:0 0 18px}
+.calendar-empty a {font-size:.875rem;color:var(--accent)}
+.planner-page .candidate-pool-panel {background:var(--card);padding:18px}
+.planner-page .candidate-pool-head {gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.planner-page .candidate-pool-head h3 {color:var(--text);font-size:.9375rem;font-weight:650}
+.planner-page .candidate-pool-head-actions .btn {height:auto;min-height:32px;font-size:.75rem;padding:6px 10px}
+.planner-page .candidate-pool-body {grid-template-columns:180px minmax(0,1fr);gap:14px}
+.planner-page .candidate-filters {background:var(--panel);border-color:var(--line);border-radius:9px}
+.planner-page .candidate-filter-group label {color:var(--muted);font-size:.75rem;letter-spacing:0;text-transform:none;font-weight:600}
+.planner-page .candidate-filter-group input,.planner-page .candidate-filter-group select {color:var(--text);font-size:.8125rem;min-width:0;width:100%;border-radius:6px}
+.planner-page .candidate-results-table-wrap {background:var(--card);border-color:var(--line);border-radius:9px}
+.planner-page .candidate-results-table thead th {background:var(--panel);color:var(--muted);border-color:var(--line);font-size:.75rem;text-transform:none;letter-spacing:0}
+.planner-page .candidate-results-table tbody td {color:var(--text);border-color:var(--line-soft);font-size:.8125rem}
+.planner-page .candidate-results-count {color:var(--muted);font-size:.75rem;letter-spacing:0;text-transform:none}
+.planner-page .candidate-add-btn {background:var(--accent);color:#13170a;font-size:.75rem;border-radius:6px}
+@media(max-width:1350px) {:root {--sidebar-w:310px}.planner-page .wrap.planner-wrap {padding:22px 18px 18px}.calendar-toolbar {gap:10px}.calendar-view-switch {order:3}.calendar-toolbar > a {margin-left:auto}}
+@media(max-width:1100px) {
+ html:has(.planner-page),.planner-page {height:auto;overflow:auto}
+ .planner-page .wrap.planner-wrap {height:auto;min-height:100dvh;overflow:visible}
+ .planner-page .planner-workspace,.planner-page .planner-workspace:has(.candidate-pool-panel:not(.is-hidden)) {grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;grid-template-areas:"calendar" "sidebar" "pool";overflow:visible}
+ .calendar-column {height:720px;min-width:0}
+ .planner-page .planner-panel {height:auto;min-width:0}.planner-page .planner-panel-scroll {overflow:visible}
+ .planner-page .candidate-pool-panel {height:430px;min-height:0}
+ .planner-page .candidate-pool-body {grid-template-columns:180px minmax(0,1fr)}
+}
+@media(max-width:760px) {
+ .planner-page .wrap.planner-wrap {padding:16px 14px 40px;gap:20px}
+ .calendar-column {height:680px}.calendar-toolbar {padding:10px}
+ .calendar-dates {gap:8px}.calendar-view-switch {order:0}
+ .calendar-footer {align-items:flex-start}.calendar-footer > span {max-width:65%}
+ .planner-page .candidate-pool-body {grid-template-columns:1fr}
+ .planner-page .candidate-pool-panel {height:640px}.planner-page .candidate-filters {max-height:200px}
+ .planner-page .candidate-results {min-height:220px}
+}
+.planner-page .cal-time-row {transform:translateY(var(--time-offset,0px))}
+@media(min-width:1101px) {
+ .planner-page .planner-workspace:has(.candidate-pool-panel:not(.is-hidden)) {grid-template-rows:minmax(160px,1fr) minmax(200px,42%)}
+}
+/* Track list */
+.planner-page .playlist-list {background:none;border:0;border-radius:0;padding:0;max-height:none;overflow:visible}
+.planner-page .pl-item {background:none;border:0;border-bottom:1px solid var(--line-soft);border-radius:0;padding:9px 0;margin:0}
+.planner-page .pl-item:hover {background:none;transform:none}
+.planner-page .pl-item-row {display:flex;align-items:center;gap:10px}
+.planner-page .pl-item-text {font-size:.8125rem;line-height:1.4;color:var(--text)}
+.planner-page .pl-item-text .muted {color:var(--muted);white-space:nowrap}
+.planner-page .pl-remove-btn {flex-shrink:0;border:1px solid #61433f;cursor:pointer}
+.planner-page .pl-remove-btn.is-hidden {display:none}
+/* Opaque blocks: the hour lines must not show through the text */
+.planner-page .p-block {background:color-mix(in srgb,var(--block-color,var(--accent)) 30%,#121619)!important}
+.planner-page .p-block:hover {background:color-mix(in srgb,var(--block-color,var(--accent)) 40%,#121619)!important}
+.planner-page .stat-color .color-box {border:0;background:none;width:100%;min-width:110px;height:auto;margin:2px 0 0}
+.planner-page .stat-color .color-box input[type="color"] {position:static;display:block;opacity:1;height:28px;width:100%;transform:none;margin:0}
+.planner-page .planner-panel-scroll {scrollbar-width:thin;scrollbar-color:#3a4147 transparent}
+.planner-page .candidate-results-table {table-layout:fixed;min-width:660px;width:100%}
+.planner-page .candidate-results-table :is(th,td) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:9px 7px}
+.planner-page .candidate-results-table thead th {font-size:.6875rem}
+.planner-page .candidate-results-table th:nth-child(n+3):nth-child(-n+7) {width:60px}
+.planner-page .candidate-results-table th:nth-child(9) {width:104px}
+/* Scroll inside the list, so that "Salva e pubblica" stays close */
+.planner-page .playlist-list {max-height:300px;overflow:auto;scrollbar-width:thin;scrollbar-color:#3a4147 transparent;padding-right:6px}
+.planner-page .publish-actions-grid .btn {margin:0;width:100%}
+.planner-page .block-time {overflow:hidden;text-overflow:ellipsis}
+.planner-page #slotColorEdit {height:28px}
+.planner-page .pl-item-row {padding:0;margin:0;min-height:0}

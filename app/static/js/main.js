@@ -64,8 +64,10 @@
 
     const decimals = wrap && wrap.dataset.db === "1" ? 1 : 3;
 
-    if (hMin) hMin.value = fromPct(a).toFixed(decimals);
-    if (hMax) hMax.value = fromPct(b).toFixed(decimals);
+    // volume at an end of the scale: no limit on that side
+    const db = wrap && wrap.dataset.db === "1";
+    if (hMin) hMin.value = db && a === 0 ? "" : fromPct(a).toFixed(decimals);
+    if (hMax) hMax.value = db && b === 100 ? "" : fromPct(b).toFixed(decimals);
 
     // optional midpoint legacy hidden
     if (hMid) hMid.value = fromPct((a + b) / 2).toFixed(decimals);
@@ -76,7 +78,7 @@
         // show dB nicely
         const va = fromPct(a).toFixed(1);
         const vb = fromPct(b).toFixed(1);
-        out.textContent = `${va} – ${vb} dB`;
+        out.textContent = a === 0 && b === 100 ? "Libero" : `${va} – ${vb} dB`;
       } else {
         out.textContent = `${Math.round(a)} – ${Math.round(b)}`;
       }
@@ -194,7 +196,9 @@
     if (p.energy_min != null && p.energy_max != null) setDualRange01("energy", p.energy_min, p.energy_max);
     if (p.valence_min != null && p.valence_max != null) setDualRange01("valence", p.valence_min, p.valence_max);
 
-    // loudness comes in dB usually, so set advanced min/max instead (and let UI be whatever)
+    // loudness comes in dB: move the slider (0-100 over -60..5), then keep the exact values
+    if (p.loudness_min != null && p.loudness_max != null) setDualRange01("loudness", (p.loudness_min + 60) / 65, (p.loudness_max + 60) / 65);
+    else setDualRange01("loudness", 0, 1);
     setIfPresent("loudness_min", p.loudness_min);
     setIfPresent("loudness_max", p.loudness_max);
 
@@ -1053,11 +1057,11 @@ const ISO2_LABEL = {
 
 // Map colors (JS-enforced: overrides inline SVG fills)
 const MAP_COLORS = {
-  defaultFill: "#0b0b0c",
-  defaultStroke: "rgba(255,255,255,.55)",
-  hoverFill: "#1a1a1d",
-  activeFill: "#FFD403",
-  activeStroke: "#ffffff",
+  defaultFill: "#46525a",
+  defaultStroke: "#121619",
+  hoverFill: "#6f7f89",
+  activeFill: "#d9ff65",
+  activeStroke: "#121619",
 };
 
 // -----------------------------
@@ -1171,7 +1175,7 @@ function updateRegionStatus() {
 
   if (isos.length === 0) {
     if (status) status.textContent = "";
-    if (clearBtn) clearBtn.textContent = "Clear";
+    if (clearBtn) clearBtn.textContent = "Azzera";
     return;
   }
 
@@ -1183,8 +1187,8 @@ function updateRegionStatus() {
     ? `${shown.join(", ")} (+${extra})`
     : `${shown.join(", ")}`;
 
-  if (status) status.textContent = `Regions: ${txt}`;
-  if (clearBtn) clearBtn.textContent = `Clear (${txt})`;
+  if (status) status.textContent = `Regioni: ${txt}`;
+  if (clearBtn) clearBtn.textContent = `Azzera (${txt})`;
 }
 
 
@@ -1271,7 +1275,7 @@ async function onRegionClick(iso) {
   if (!iso) return;
 
   try {
-    if (status) status.textContent = `Loading ${ISO2_LABEL[iso] || iso}…`;
+    if (status) status.textContent = `Carico ${ISO2_LABEL[iso] || iso}…`;
 
     // -----------------------------
     // toggle OFF
@@ -1312,7 +1316,7 @@ async function onRegionClick(iso) {
 
     if (status) status.textContent = "";
   } catch (e) {
-    if (status) status.textContent = "Region load error";
+    if (status) status.textContent = "Errore nel caricare la regione";
     console.error(e);
     syncMapColorsWithSelection();
   }
@@ -1390,7 +1394,7 @@ function toggleGenreUIForRegionMode() {
   // Input ALWAYS usable: the user can add "salsa" after clicking IT
   if (input) {
     input.disabled = false;
-    input.placeholder = on ? "Add genre… (regions also active)" : "Add genre…";
+    input.placeholder = "Aggiungi genere…";
   }
 
   // close tips when switching modes

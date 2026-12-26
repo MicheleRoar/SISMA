@@ -249,6 +249,8 @@ class PlaylistRecommender:
         return idx
 
 
+    CANDIDATE_MARGIN = 3
+
     def __init__(self, store: DataStore, config: Optional[RecommenderConfig] = None):
         self.store = store
         self.config = config or RecommenderConfig()
@@ -320,8 +322,11 @@ class PlaylistRecommender:
         exclude_genres: Optional[List[str]] = None,
         include_keywords: Optional[List[str]] = None,
         exclude_keywords: Optional[List[str]] = None,
+        ranges: Optional[Dict[str, Tuple[Optional[float], Optional[float]]]] = None,
 
     ) -> pd.DataFrame:
+        """ranges: tracks inside them are picked first, whatever their distance.
+        A pool can hold tracks outside when build_pool had to widen the limits."""
         exclude_track_ids = exclude_track_ids or set()
         include_artists = [str(x).strip() for x in (include_artists or []) if str(x).strip()]
         include_genres = [str(x).strip() for x in (include_genres or []) if str(x).strip()]
@@ -446,6 +451,9 @@ class PlaylistRecommender:
             idx_genre_pref = np.array([], dtype=np.int64)
             idx_rest = idx
 
+        target_ranges = self._normalize_ranges(ranges or {})
+        rows_inside = self._filter_by_ranges(idx, target_ranges) if target_ranges else idx
+
         def pick_from(
             local_idx: np.ndarray,
             need: int,
@@ -488,27 +496,22 @@ class PlaylistRecommender:
                 rng = np.random.default_rng(random_state)
                 dloc = dloc + rng.normal(loc=0.0, scale=1e-4, size=dloc.shape).astype(np.float32)
 
-            pool_size = min(len(local_idx), max(int(need) * self.config.pool_multiplier, self.config.min_pool))
-            top_local = self._topk_indices(dloc, pool_size)
-            top_global = local_idx[top_local]
+            def sample(pos: np.ndarray) -> np.ndarray:
+                """Random draw among the closest tracks: the closer, the likelier."""
+                if pos.size == 0:
+                    return pos
+                pool_size = min(len(pos), max(int(need) * self.config.pool_multiplier, self.config.min_pool))
+                top = pos[self._topk_indices(dloc[pos], pool_size)]
+                weights = np.exp(-dloc[top])
+                weights = weights / weights.sum()
+                rng = np.random.default_rng(random_state)
+                return top[rng.choice(len(top), size=min(len(top), need * 3), replace=False, p=weights)]
 
-            # NEW: probabilistic sampling
-            scores = dloc[top_local]
-            weights = np.exp(-scores)
-            weights = weights / weights.sum()
-
-            rng = np.random.default_rng(random_state)
-            sampled_idx = rng.choice(
-                np.arange(len(top_global)),
-                size=min(len(top_global), need * 3),
-                replace=False,
-                p=weights
-            )
-
-            top_global = top_global[sampled_idx]
+            inside = np.isin(local_idx, rows_inside)
+            order = np.concatenate([sample(np.flatnonzero(inside)), sample(np.flatnonzero(~inside))])
 
             return self._apply_constraints(
-                top_global,
+                local_idx[order],
                 k=int(need),
                 max_per_artist=int(max_per_artist),
                 exclude_track_ids=set(exclude_track_ids),
@@ -1067,6 +1070,14 @@ class PlaylistRecommender:
         return region_genres[:max_genres]
 
 
+    def candidates_needed(self, tracks: int, popularity_tier: str = "") -> int:
+        """How many candidates are enough to choose `tracks` songs, so that the
+        limits are widened only when there are fewer. The margin leaves room for
+        the cap on each artist and for the tracks a popularity tier discards."""
+        low, high = self._tier_to_percentiles(popularity_tier)
+        share = (high - low) if low is not None and high is not None else 1.0
+        return int(np.ceil(self.CANDIDATE_MARGIN * int(tracks) / share))
+
     def _build_region_universe_indices(
         self,
         *,
@@ -1472,8 +1483,12 @@ class PlaylistRecommender:
         popularity_genres: Optional[List[str]] = None,
         selected_regions: Optional[List[str]] = None,
         manual_genres: Optional[List[str]] = None,
+        tracks_needed: Optional[int] = None,
     ) -> pd.DataFrame:
         """
+        tracks_needed: songs to choose from this pool. The ranges are widened only
+        if they hold too few candidates for them (default: a full pool_size).
+
         Build a ranked candidate pool from the track universe.
         Contract: ALWAYS returns a DataFrame that includes a '_row_idx' column
         mapping each row back to the original self.df row index.
@@ -1579,7 +1594,7 @@ class PlaylistRecommender:
             idx, expanded_ranges_finite = self._filter_with_controlled_feature_expansion(
                 idx=idx,
                 target_ranges=target_ranges,
-                k=pool_size,
+                k=pool_size if tracks_needed is None else self.candidates_needed(tracks_needed, popularity_tier),
                 lock_tempo=lock_tempo,
             )
             if idx.size == 0:

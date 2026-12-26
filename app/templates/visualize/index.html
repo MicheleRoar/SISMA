@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="it" data-theme="sisma">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SISMA — Visualize</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sisma-ui.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/visualize.css') }}">
+</head>
+<body class="sisma-app visualize-page">
+  {% set active_page = "visualize" %}
+  {% include "components/navigation.html" %}
+  <div class="wrap">
+    <header class="sisma-heading">
+      <div class="sisma-topline"><span>WORKSPACE / <strong>VISUALIZE</strong></span><span class="sisma-pill" id="vzDataset">Carico il catalogo…</span></div>
+      <div class="sisma-heading-row"><div><h1>Quante canzoni restano?</h1><p>Trascina i limiti sui grafici e guarda il pool cambiare, scelta dopo scelta.</p></div></div>
+    </header>
+
+    <main id="workspace" class="vz" aria-busy="true">
+      <p class="vz-error" id="vzError" role="alert" hidden></p>
+
+      <section class="card">
+        <div class="card-line"><h2>Le fasce a confronto</h2><span class="muted vz-small">Clicca una fascia per studiarla</span></div>
+        <div class="vz-scroll"><table class="vz-slots">
+          <thead><tr><th>Fascia</th><th>Canzoni nei limiti</th><th title="Playlist da 50 brani tutti diversi, massimo 2 per artista">Playlist possibili</th><th>BPM</th><th>Energia</th><th>Danceability</th><th>Mood</th></tr></thead>
+          <tbody id="vzSlots"></tbody>
+        </table></div>
+      </section>
+
+      <section class="card vz-pool">
+        <div class="vz-count">
+          <h2 id="vzName"></h2>
+          <div class="vz-big" id="vzCount" aria-live="polite">—</div>
+          <p class="vz-unit">canzoni rispettano tutte le tue scelte</p>
+          <p class="vz-verdict" id="vzVerdict"></p>
+          <p class="vz-wide" id="vzWide"></p>
+          <div class="vz-compare" id="vzCompare" hidden></div>
+          <div class="vz-actions">
+            <a class="btn" id="vzGenerate" href="/">Genera playlist</a>
+            <button type="button" class="mini-btn" id="vzPin">Fissa per confronto</button>
+            <button type="button" class="mini-btn" id="vzCopy">Copia parametri</button>
+          </div>
+        </div>
+        <div class="vz-funnel">
+          <h3>Cosa resta dopo ogni scelta</h3>
+          <ol id="vzFunnel"></ol>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-line"><h2>Regola i limiti <strong class="vz-live" id="vzLive"></strong></h2>
+          <div class="vz-legend"><span class="vz-key vz-key-in">Nel pool</span><span class="vz-key vz-key-out">Escluse solo da questo limite</span><span class="vz-key vz-key-b" id="vzKeyB" hidden></span></div>
+        </div>
+        <div class="vz-filters">
+          <label>Genere <input type="text" id="vzGenre" list="vzGenres" placeholder="Aggiungi un genere" autocomplete="off"><datalist id="vzGenres"></datalist></label>
+          <label>Popolarità <select id="vzTier"><option value="">Tutte</option><option value="mainstream">Molto noti</option><option value="balanced">Equilibrata</option><option value="niche">Di nicchia</option><option value="deep">Poco noti</option></select></label>
+          <label class="vz-check"><input type="checkbox" id="vzExplicit"> Ammetti testi espliciti</label>
+          <div class="vz-chips" id="vzChips"></div>
+        </div>
+        <div class="vz-hists" id="vzHists"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-line"><h2>La mappa delle canzoni</h2>
+          <div class="vz-legend"><span class="vz-key vz-key-all">Tutto il catalogo</span><span class="vz-key vz-key-in">Il tuo pool</span><span class="vz-key vz-key-b" id="vzMapKeyB" hidden></span></div>
+        </div>
+        <p class="muted vz-small">Canzoni vicine suonano in modo simile. Trascina per spostarti, passa sopra un punto per sapere che brano è, clicca per aprirlo su Spotify.</p>
+        <div class="vz-map" id="vzMap">
+          <canvas id="vzMapBase" aria-hidden="true"></canvas>
+          <canvas id="vzMapPool" role="img" aria-label="Mappa delle canzoni: il pool rispetto al catalogo"></canvas>
+          <span class="vz-axis vz-axis-l" id="vzAxisL"></span><span class="vz-axis vz-axis-r" id="vzAxisR"></span>
+          <span class="vz-axis vz-axis-t" id="vzAxisT"></span><span class="vz-axis vz-axis-b" id="vzAxisB"></span>
+          <div class="vz-zoom"><button type="button" class="mini-btn" data-zoom="1.6" aria-label="Ingrandisci">+</button><button type="button" class="mini-btn" data-zoom="0.625" aria-label="Riduci">−</button><button type="button" class="mini-btn" data-zoom="0">Tutto</button></div>
+          <div class="vz-tip" id="vzTip" hidden></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-line"><h2>Chi c'è nel pool</h2>
+          <div class="vz-actions"><button type="button" class="mini-btn" id="vzTop" aria-pressed="true">Le più note</button><button type="button" class="mini-btn" id="vzRandom" aria-pressed="false">A caso</button></div>
+        </div>
+        <div class="vz-scroll"><table class="vz-songs">
+          <thead><tr><th>Brano</th><th>Artista</th><th>Generi</th><th>Anno</th><th>BPM</th><th>Energia</th><th>Mood</th><th>Popolarità</th></tr></thead>
+          <tbody id="vzSongs"></tbody>
+        </table></div>
+      </section>
+    </main>
+  </div>
+  <script>window.SISMA_PRESETS = {{ presets | tojson }};</script>
+  <script src="{{ url_for('static', filename='js/visualize.js') }}"></script>
+</body>
+</html>

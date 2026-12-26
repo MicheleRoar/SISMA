@@ -41,16 +41,22 @@
 
   function setBusy(on) {
     btn.disabled = on;
-    btn.textContent = on ? "Generating..." : "Add to planner";
+    btn.textContent = on ? "Creo le playlist…" : "Aggiungi al Planner";
+    const loader = document.getElementById("loading-screen");
+    if (loader) {
+      if (on) document.getElementById("loadingText").textContent = "Compongo la settimana";
+      loader.classList.toggle("is-hidden", !on);
+      loader.setAttribute("aria-hidden", String(!on));
+    }
   }
 
   function showError(message) {
     const errBox = document.getElementById("planner_error");
     if (errBox) {
       errBox.style.display = "block";
-      errBox.textContent = `Error: ${message}`;
+      errBox.textContent = `Errore: ${message}`;
     } else {
-      alert(`Planner error: ${message}`);
+      alert(`Errore del Planner: ${message}`);
     }
   }
 

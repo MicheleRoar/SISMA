@@ -710,6 +710,7 @@ def generate():
         # 1) Build a BIG pool around the similarity user_input, constrained by ranges.
         #    lock_tempo=True if user set tempo_min/max (hard BPM when requested)
         pool_df = recommender.build_pool(
+            tracks_needed=50,
             user_input=user_input,
             universe_idx=universe_idx,
             ranges=ranges,
@@ -744,6 +745,7 @@ def generate():
 
             seed_df = recommender.recommend_from_pool(
                 user_input=user_input,
+                ranges=ranges,
                 pool_idx=pool_idx,
                 k=seed_k,
                 max_per_artist=4,
@@ -800,6 +802,7 @@ def generate():
         )
 
         pool_df_wide = recommender.build_pool(
+            tracks_needed=50,
             user_input=user_input,
             universe_idx=universe_idx_wide,
             ranges=ranges,
@@ -830,6 +833,7 @@ def generate():
         for cap in [2, 4, 8, 12]:
             tmp = recommender.recommend_from_pool(
                 user_input=user_input,
+                ranges=ranges,
                 pool_idx=pool_idx,
                 k=TARGET,
                 max_per_artist=cap,
@@ -863,6 +867,7 @@ def generate():
 
             refill_sem = recommender.recommend_from_pool(
                 user_input=user_input,
+                ranges=ranges,
                 pool_idx=pool_idx_wide,
                 k=missing,
                 max_per_artist=4,
@@ -906,6 +911,7 @@ def generate():
                 if need > 0:
                     fill2 = recommender.recommend_from_pool(
                         user_input=user_input,
+                        ranges=ranges,
                         pool_idx=pool_idx_wide,
                         k=need,
                         max_per_artist=4,
@@ -966,9 +972,9 @@ def generate():
         if lock_tempo and "bpm" in playlist_df.columns and len(playlist_df) < 50:
             tmin, tmax = ranges.get("tempo", (None, None))
             if tmin is not None or tmax is not None:
-                extra = f" Tempo locked ({tmin}–{tmax} BPM), widen it to get more tracks."
+                extra = f" BPM bloccati ({tmin}–{tmax}): allarga l'intervallo per avere più brani."
 
-        msg = f"Similar to: <strong>{selected_label}</strong> ({len(playlist_df)} tracks).{extra}"
+        msg = f"Simili a: <strong>{selected_label}</strong> ({len(playlist_df)} brani).{extra}"
 
 
         # ---- DEBUG EXTRA GENRES----
@@ -1013,6 +1019,18 @@ def generate():
     if tempo_raw != "" or tempo_range_specified:
         user_input["tempo"] = _get_float("tempo", 120.0)
 
+    # Aim at the middle of each requested range, not at the default of a hidden field
+    for f, (lo, hi) in ranges.items():
+        if f in user_input and lo is not None and hi is not None:
+            user_input[f] = (lo + hi) / 2
+    dontcare["loudness"] = "loudness" not in ranges
+    form_values = dict(user_input)
+    # Without a range these fall back to a typical track, as in the Planner. The hidden
+    # fields used to ask for 50% instrumental music, which nobody had chosen.
+    for f in ("instrumentalness", "acousticness", "speechiness", "liveness"):
+        if None in ranges.get(f, (None, None)):
+            user_input.pop(f, None)
+
     universe_idx = recommender.build_universe_indices(
         selected_regions=region_isos,
         include_artists=artists,
@@ -1024,6 +1042,7 @@ def generate():
 
     # 1) Build a BIG pool from preset-like ranges (soft, but tempo can be HARD)
     pool_df = recommender.build_pool(
+        tracks_needed=50,
         user_input=user_input,
         universe_idx=universe_idx,
         ranges=ranges,
@@ -1063,6 +1082,7 @@ def generate():
 
         seed_df = recommender.recommend_from_pool(
             user_input=user_input,
+            ranges=ranges,
             pool_idx=pool_idx,
             k=seed_k,
             max_per_artist=4,
@@ -1118,6 +1138,7 @@ def generate():
 
 
     pool_df_wide = recommender.build_pool(
+        tracks_needed=50,
         user_input=user_input,
         universe_idx=universe_idx_wide,
         ranges=ranges,
@@ -1158,6 +1179,7 @@ def generate():
         for cap in CAPS:
             tmp_a0 = recommender.recommend_from_pool(
                 user_input=user_input,
+                ranges=ranges,
                 pool_idx=pool_idx,
                 k=TARGET,
                 max_per_artist=cap,
@@ -1193,6 +1215,7 @@ def generate():
     for cap in CAPS:
         tmp_a1 = recommender.recommend_from_pool(
             user_input=user_input,
+            ranges=ranges,
             pool_idx=pool_idx,
             k=TARGET,
             max_per_artist=cap,
@@ -1230,6 +1253,7 @@ def generate():
 
         refill_sem = recommender.recommend_from_pool(
             user_input=user_input,
+            ranges=ranges,
             pool_idx=pool_idx_wide,
             k=missing,
             max_per_artist=4,
@@ -1274,6 +1298,7 @@ def generate():
             if need > 0:
                 fill2 = recommender.recommend_from_pool(
                     user_input=user_input,
+                    ranges=ranges,
                     pool_idx=pool_idx_wide,            # <-- KEY: wide pool
                     k=need,                            # <-- only missing
                     max_per_artist=4,
@@ -1306,6 +1331,7 @@ def generate():
 
         refill = recommender.recommend_from_pool(
             user_input=user_input,
+            ranges=ranges,
             pool_idx=pool_idx_wide,
             k=missing,
             max_per_artist=4,
@@ -1359,7 +1385,7 @@ def generate():
     genres_top = store.get_genres()
 
     defaults = {
-        **user_input,
+        **form_values,
         "genre": genre_single,
         "artists": artists_raw,
         "genres": genres_raw,
@@ -1384,7 +1410,7 @@ def generate():
     if lock_tempo and len(playlist_df) < 50:
         tmin, tmax = ranges.get("tempo", (None, None))
         if tmin is not None or tmax is not None:
-            extra = f" Tempo locked ({tmin}–{tmax} BPM), widen it to get more tracks."
+            extra = f" BPM bloccati ({tmin}–{tmax}): allarga l'intervallo per avere più brani."
 
     return render_template(
         "discovery/index.html",
@@ -1392,7 +1418,7 @@ def generate():
         presets=list(PRESETS.keys()),
         defaults=defaults,
         results=playlist_df.to_dict(orient="records"),
-        message=f"Generated playlist with {len(playlist_df)} tracks.{extra}",
+        message=f"Playlist di {len(playlist_df)} brani.{extra}",
     )
 
 
