@@ -89,6 +89,8 @@ html[data-theme="sisma"] body {font-size:16px;line-height:1.45;background:var(--
 .discovery-page input[type="range"]::-moz-range-thumb {background:var(--accent);border-color:var(--accent);box-shadow:none}
 .profile > .row {display:flex;align-items:center;gap:18px;margin:16px 0 0;padding-top:16px;border-top:1px solid var(--line-soft)}
 .profile > .row .minmax {max-width:260px}
+.profile > .row select {width:auto;max-width:100%}
+@media(max-width:760px) {.profile > .row {flex-wrap:wrap}}
 
 .active-selection dl {margin:16px 0 20px;display:flex;flex-wrap:wrap;gap:8px;font-size:.875rem}
 .active-selection dl div {display:flex;gap:8px;padding:7px 12px;background:var(--panel);border:1px solid var(--line-soft);border-radius:8px;min-width:0}

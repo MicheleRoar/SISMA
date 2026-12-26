@@ -9,6 +9,7 @@ import pandas as pd
 from collections import Counter
 from flask import Blueprint, current_app, jsonify, render_template, request
 
+from app.services.flow import normalize_flow, order_playlist
 from app.services.presets import PRESETS
 from app.services.genre_builder import search_genres
 from app.services.region_genres import get_region_payload
@@ -497,6 +498,7 @@ def generate():
     recommender = current_app.config["RECOMMENDER"]
     store = current_app.config["DATASTORE"]
     preset = (request.args.get("preset") or "").strip()
+    flow = normalize_flow(request.args.get("flow"), PRESETS.get(preset))
 
     # DEBUG — what really comes from the form
     current_app.logger.info("=== GENERATE QUERY START ===")
@@ -934,7 +936,7 @@ def generate():
                         playlist_df = pd.concat([playlist_df, fill2], ignore_index=True)
 
 
-        playlist_df = _sort_and_dedup(playlist_df).head(50).reset_index(drop=True)
+        playlist_df = order_playlist(_sort_and_dedup(playlist_df).head(50), flow)
 
         if request.args.get("format", "").lower() == "json":
             return jsonify(playlist_df.to_dict(orient="records"))
@@ -958,6 +960,7 @@ def generate():
         }
 
         defaults["preset"] = preset
+        defaults["flow"] = flow
         for f in RANGE_FEATURES:
             mn, mx = ranges.get(f, (None, None))
             if mn is not None:
@@ -1361,23 +1364,8 @@ def generate():
 
     playlist_df = playlist_df.head(50).copy()
 
-    # 2) listening flow: BPM ascending (tie-breakers preserve quality)
-    if "bpm" in playlist_df.columns:
-        playlist_df["bpm"] = pd.to_numeric(playlist_df["bpm"], errors="coerce")
-        sort_cols = ["bpm"]
-        asc = [True]
-
-        if "match" in playlist_df.columns:
-            playlist_df["match"] = pd.to_numeric(playlist_df["match"], errors="coerce").fillna(0)
-            sort_cols.append("match")
-            asc.append(False)
-        if "popularity" in playlist_df.columns:
-            sort_cols.append("popularity")
-            asc.append(False)
-
-        playlist_df = playlist_df.sort_values(sort_cols, ascending=asc, na_position="last")
-
-    playlist_df = playlist_df.reset_index(drop=True)
+    # 2) playing order chosen by the user or by the preset
+    playlist_df = order_playlist(playlist_df, flow)
 
     if request.args.get("format", "").lower() == "json":
         return jsonify(playlist_df.to_dict(orient="records"))
@@ -1398,6 +1386,7 @@ def generate():
         "popularity_tier": tier or "",
     }
     defaults["preset"] = preset
+    defaults["flow"] = flow
     for f in RANGE_FEATURES:
         mn, mx = ranges.get(f, (None, None))
         if mn is not None:

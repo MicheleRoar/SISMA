@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Set
 
 from flask import Blueprint, current_app, jsonify, render_template, request
 
+from app.services.calendar import rules_calendar
 from app.services.presets import PRESETS
 from app.services.planner_service import PlannerService
 
@@ -257,6 +258,12 @@ def api_generate_batch():
 # -------------------------------------------------------------------
 # NEW: prepare full plan in one shot (Discovery -> Planner)
 # -------------------------------------------------------------------
+@bp.get("/api/calendar")
+def api_calendar():
+    """The slots of Rules.xlsx. The page generates them one by one with prepare_plan."""
+    return jsonify({"ok": True, "slots": rules_calendar()})
+
+
 @bp.post("/api/prepare_plan")
 def api_prepare_plan():
     """
@@ -288,6 +295,11 @@ def api_prepare_plan():
         max_per_artist = int(payload.get("max_per_artist", 2) or 2)
         cooldown_days = int(payload.get("cooldown_days", 2) or 2)
         window_start_iso = payload.get("window_start_iso")
+        busy = payload.get("exclude_by_day")
+        exclude_by_day = {
+            str(day): {str(t) for t in ids}
+            for day, ids in (busy.items() if isinstance(busy, dict) else ()) if isinstance(ids, list)
+        }
 
         svc = _svc()
 
@@ -299,6 +311,7 @@ def api_prepare_plan():
             max_per_artist=max_per_artist,
             cooldown_days=cooldown_days,
             window_start_iso=str(window_start_iso).strip() if window_start_iso else None,
+            exclude_by_day=exclude_by_day,
         )
 
         return jsonify({"ok": True, "plan": plan})

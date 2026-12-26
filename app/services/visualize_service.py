@@ -13,7 +13,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from .flow import normalize_flow
 from .planner_service import PlannerService
+from .presets import PRESETS
 from .recommender import PlaylistRecommender, normalize_artists_field
 
 PLAYLIST = 50  # tracks of a Discovery playlist
@@ -148,6 +150,7 @@ class VisualizeService:
         mask = np.zeros(self.n, dtype=bool)
         mask[idx] = True
         return {"version": self.version, "steps": steps, "tier": req.popularity_tier,
+                "flow": normalize_flow(discovery.get("flow"), PRESETS.get(str(discovery.get("preset") or ""))),
                 "genres": req.include_genres, "allow_explicit": bool(req.allow_explicit),
                 "ranges": {f: list(r) for f, r in self._ranges(req).items() if f in RANGES},
                 "mask": base64.b64encode(np.packbits(mask, bitorder="little").tobytes()).decode()}

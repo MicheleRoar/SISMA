@@ -156,7 +156,7 @@
     try {
       const u = await universe(discovery);
       if (mine !== ticket) return;
-      Object.assign(now, { id, name, filters: filtersOf(discovery), ranges: cleanRanges(u.ranges), uni: u });
+      Object.assign(now, { id, name, filters: { ...filtersOf(discovery), flow: u.flow }, ranges: cleanRanges(u.ranges), uni: u });
       changed();
     } catch (e) { fail(e); }
   }
@@ -411,10 +411,12 @@
   // ---------- other filters ----------
   const CHIPS = [["include_genres", ""], ["genres", ""], ["genres_include", ""], ["include_artists", ""], ["artists", ""], ["region_isos", "Regione "], ["selected_regions", "Regione "],
     ["exclude_genres", "Senza "], ["exclude_artists", "Senza "], ["exclude_keywords", "Senza "]];
+  const MAX_CHIPS = 12;
+  let allChips = false;
   function renderFilters() {
     if (document.activeElement !== $("vzTier")) $("vzTier").value = now.uni.tier || "";
     $("vzExplicit").checked = now.uni.allow_explicit;
-    const box = $("vzChips"), state = JSON.stringify(now.filters);
+    const box = $("vzChips"), state = JSON.stringify([now.filters, allChips]);
     if (box.dataset.state === state) return;
     box.dataset.state = state;
     box.replaceChildren();
@@ -428,6 +430,12 @@
         refilter();
       };
     }
+    const chips = [...box.children];
+    if (chips.length <= MAX_CHIPS + 2) return;
+    if (!allChips) chips.slice(MAX_CHIPS).forEach((c) => c.remove());
+    const more = el(box, "button", "vz-more", allChips ? "Mostra meno" : `Mostra altri ${chips.length - MAX_CHIPS}`);
+    more.type = "button";
+    more.onclick = () => { allChips = !allChips; renderFilters(); };
   }
   $("vzTier").onchange = (e) => { now.filters.popularity_tier = e.target.value; refilter(); };
   $("vzExplicit").onchange = (e) => { now.filters.allow_explicit = e.target.checked ? 1 : 0; refilter(); };
@@ -617,12 +625,18 @@
   $("vzRandom").onclick = pick("random");
 
   // ---------- time slots: presets, then the ones saved in the Planner ----------
+  function daysOf(weekdays) {
+    const names = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
+    const days = [...new Set((weekdays || []).map((d) => (Number(d) + 6) % 7))].sort();
+    const inRow = days.length > 2 && days.at(-1) - days[0] === days.length - 1;
+    return inRow ? `${names[days[0]]}–${names[days.at(-1)]}` : days.map((d) => names[d]).join(", ");
+  }
   function slotList() {
     const list = window.SISMA_PRESETS.map((p) => ({ id: `preset:${p}`, name: p.split(" (")[0], note: "Preset", discovery: { preset: p } }));
     try {
       const plan = JSON.parse(localStorage.getItem("sisma_planner_plan_v1") || "null");
       for (const [id, s] of Object.entries(plan?.slots || {})) {
-        if (s?.discovery && Object.keys(s.discovery).length) list.push({ id: `slot:${id}`, name: s.name || "Fascia", note: `Planner · ${s.start}–${s.end}`, discovery: s.discovery });
+        if (s?.discovery && Object.keys(s.discovery).length) list.push({ id: `slot:${id}`, name: s.name || "Fascia", note: `Planner · ${daysOf(s.weekdays)} ${s.start}–${s.end}`, discovery: s.discovery });
       }
     } catch (e) { console.error(e); }
     return list;

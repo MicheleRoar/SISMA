@@ -82,7 +82,7 @@
   let gridState = [];   // [rows][COLS] -> slotId|null
   let slots = {};       // slotId -> slot
   let selected = { slotId: null, dayISO: null };
-  const SLOT_PLAYLIST_SORT_DEFAULT = "bpm_asc"; // bpm_asc | bpm_desc | random
+  const SLOT_PLAYLIST_SORT_DEFAULT = "rise"; // rise | fall | arc | random
   window.isSlotEditMode = false;
   let candidateRows = [];
   let hideUsedCandidates = false;
@@ -338,19 +338,16 @@
     return slot.playlistSortByDay;
   }
 
-  function normalizePlaylistSortMode(mode) {
-    if (mode === "bpm_asc" || mode === "bpm_desc" || mode === "random") {
-      return mode;
-    }
-
-    return SLOT_PLAYLIST_SORT_DEFAULT;
+  function normalizePlaylistSortMode(mode, fallback = SLOT_PLAYLIST_SORT_DEFAULT) {
+    const now = { bpm_asc: "rise", bpm_desc: "fall" }[mode] || mode; // names of older plans
+    return ["rise", "fall", "arc", "random"].includes(now) ? now : fallback;
   }
 
   function getPlaylistSortMode(slot, dayISO) {
     if (!slot || !dayISO) return SLOT_PLAYLIST_SORT_DEFAULT;
 
     const byDay = ensurePlaylistSortByDay(slot);
-    return normalizePlaylistSortMode(byDay[dayISO]);
+    return normalizePlaylistSortMode(byDay[dayISO], normalizePlaylistSortMode(slot.flow));
   }
 
   function setPlaylistSortMode(slot, dayISO, mode) {
@@ -363,9 +360,8 @@
   function getNextPlaylistSortMode(mode) {
     const current = normalizePlaylistSortMode(mode);
 
-    if (current === "bpm_asc") return "bpm_desc";
-    if (current === "bpm_desc") return "random";
-    return "bpm_asc";
+    const modes = ["rise", "fall", "arc", "random"];
+    return modes[(modes.indexOf(current) + 1) % modes.length];
   }
 
   function getSelectedPlaylistSortMode() {
@@ -443,12 +439,14 @@
       startDate = sd && !Number.isNaN(sd.getTime()) ? sd : null;
       slots = obj.slots || {};
 
+      const older = Object.values(slots).some((s) => s && !s.flow);
       Object.keys(slots).forEach(id => {
         const s = slots[id];
         if (!s) return;
         s.id = s.id || id;
         if (!s.playlistsByDay) s.playlistsByDay = {};
         ensurePlaylistSortByDay(s);
+        upgradeSlotOrder(s);
         if (!s.weekdays) s.weekdays = [1,2,3,4,5];
         if (!s.discovery) s.discovery = {};
         if (s.k == null) s.k = DEFAULT_K;
@@ -456,6 +454,7 @@
         if (s.cooldown_days == null) s.cooldown_days = DEFAULT_COOLDOWN_DAYS;
       });
 
+      if (older) save(); // the Spotify export reads the saved plan
       return true;
     } catch {
       return false;
@@ -890,7 +889,7 @@
 
     summaryStats.innerHTML = `
       <div><span>Slots</span><span>${slotCount}</span></div>
-      <div><span>Occorrenze (2w)</span><span>${occurrences}</span></div>
+      <div><span>Occorrenze</span><span>${occurrences}</span></div>
       <div><span>Window</span><span>${COLS} giorni</span></div>
     `;
   }
@@ -956,7 +955,10 @@
     const playlist = dayISO ? getEnabledPlaylist(slot, dayISO) : [];
     const stats = computePlaylistStats(playlist);
 
-    if (slotTracks) slotTracks.textContent = String(stats.tracks ?? "—");
+    if (slotTracks) {
+      const italian = playlist.filter((t) => t.italian).length;
+      slotTracks.textContent = String(stats.tracks ?? "—") + (italian ? ` · ${italian} ital.` : "");
+    }
     if (slotEnergy) slotEnergy.textContent = stats.energy != null ? stats.energy.toFixed(2) : "—";
     if (slotMood)   slotMood.textContent   = stats.mood != null ? stats.mood.toFixed(2) : "—";
     if (slotDance)  slotDance.textContent  = stats.danceability != null ? stats.danceability.toFixed(2) : "—";
@@ -1262,6 +1264,7 @@ async function loadCandidatesForSelectedSlot() {
           candidateRows = candidateRows.filter((r) => safeText(r.track_id, "") !== trackId);
 
           slot.playlistsByDay[dayISO] = playlist;
+          if (getPlaylistSortMode(slot, dayISO) !== "random") reorderDay(slot, dayISO);
           save();
           applySelectedSlotToEditor(slot, dayISO);
           renderSelectedSlotPlaylist();
@@ -1276,10 +1279,9 @@ async function loadCandidatesForSelectedSlot() {
     });
   }
 
-  function getSortedSlotPlaylist(playlist, sortMode = SLOT_PLAYLIST_SORT_DEFAULT) {
-    const arr = Array.isArray(playlist) ? [...playlist] : [];
-    const mode = normalizePlaylistSortMode(sortMode);
-
+  // Same rules as app/services/flow.py
+  function orderByFlow(playlist, mode) {
+    const arr = [...playlist];
     if (mode === "random") {
       for (let i = arr.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -1288,18 +1290,34 @@ async function loadCandidatesForSelectedSlot() {
       return arr;
     }
 
-    const bpmValue = (x) => {
-      const n = Number(x?.bpm);
-      return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
-    };
+    const hasBpm = (x) => x?.bpm != null && x.bpm !== "" && Number.isFinite(Number(x.bpm));
+    let known = arr.filter(hasBpm).sort((a, b) => Number(a.bpm) - Number(b.bpm));
+    if (mode === "fall") known.reverse();
+    if (mode === "arc") known = [...known.filter((_, n) => n % 3 !== 1), ...known.filter((_, n) => n % 3 === 1).reverse()];
+    const out = [...known, ...arr.filter((x) => !hasBpm(x))];
 
-    arr.sort((a, b) => bpmValue(a) - bpmValue(b));
-
-    if (mode === "bpm_desc") {
-      arr.reverse();
+    const name = (x) => safeText(x?.artist ?? x?.artists, "").trim().toLowerCase();
+    for (let i = 1; i < out.length; i++) {
+      if (!name(out[i]) || name(out[i]) !== name(out[i - 1])) continue;
+      const end = Math.min(i + 6, out.length);
+      for (let j = i + 1; j < end; j++) {
+        if (name(out[j]) !== name(out[i - 1])) { [out[i], out[j]] = [out[j], out[i]]; break; }
+      }
     }
+    return out;
+  }
 
-    return arr;
+  // The stored order is the one shown, played and exported.
+  function reorderDay(slot, dayISO) {
+    const playlist = slot?.playlistsByDay?.[dayISO];
+    if (Array.isArray(playlist)) slot.playlistsByDay[dayISO] = orderByFlow(playlist, getPlaylistSortMode(slot, dayISO));
+  }
+
+  // Plans saved before the flow existed kept the tracks in no particular order.
+  function upgradeSlotOrder(slot) {
+    if (slot.flow) return;
+    slot.flow = SLOT_PLAYLIST_SORT_DEFAULT;
+    Object.keys(slot.playlistsByDay || {}).forEach((dayISO) => reorderDay(slot, dayISO));
   }
 
   function updateSlotSortIndicator() {
@@ -1307,15 +1325,21 @@ async function loadCandidatesForSelectedSlot() {
 
     const mode = getSelectedPlaylistSortMode();
 
-    if (mode === "bpm_asc") {
+    if (mode === "rise") {
       slotSortIndicator.textContent = "▲";
       slotSortIndicator.title = "BPM crescenti";
       return;
     }
 
-    if (mode === "bpm_desc") {
+    if (mode === "fall") {
       slotSortIndicator.textContent = "▼";
       slotSortIndicator.title = "BPM decrescenti";
+      return;
+    }
+
+    if (mode === "arc") {
+      slotSortIndicator.textContent = "▲▼";
+      slotSortIndicator.title = "I BPM salgono, poi scendono";
       return;
     }
 
@@ -1338,8 +1362,6 @@ async function loadCandidatesForSelectedSlot() {
 
     const slot = slots[slotId];
     const playlist = ensureTrackEnabledFlags(slot, dayISO);
-    const sortMode = getPlaylistSortMode(slot, dayISO);
-    const sortedPlaylist = getSortedSlotPlaylist(playlist, sortMode);
 
     updateSlotSortIndicator();
 
@@ -1350,7 +1372,7 @@ async function loadCandidatesForSelectedSlot() {
       return;
     }
 
-    slotPlaylistList.innerHTML = sortedPlaylist.map((x, i) => {
+    slotPlaylistList.innerHTML = playlist.map((x, i) => {
       const title = safeText(x.title ?? x.track_name ?? x.name, "(senza titolo)");
       const artist = safeText(x.artist ?? x.artists, "");
       const bpm = (x.bpm != null && x.bpm !== "")
@@ -1380,9 +1402,9 @@ async function loadCandidatesForSelectedSlot() {
       btn.addEventListener("click", () => {
 
         const idx = Number(btn.dataset.trackIndex);
-        if (!Number.isInteger(idx) || !sortedPlaylist[idx]) return;
+        if (!Number.isInteger(idx) || !playlist[idx]) return;
 
-        const picked = sortedPlaylist[idx];
+        const picked = playlist[idx];
         const pickedId = safeText(picked.track_id, "");
         const originalIdx = playlist.findIndex((t) => safeText(t.track_id, "") === pickedId);
 
@@ -1546,6 +1568,7 @@ async function loadCandidatesForSelectedSlot() {
           name: slot.name,
           color: slot.color,
           tracks: getEnabledPlaylist(slot, dayISO),
+          flow: getPlaylistSortMode(slot, dayISO),
           discovery: slot.discovery || {},
           spotify_playlist_url: null,
         });
@@ -1795,6 +1818,8 @@ async function loadCandidatesForSelectedSlot() {
         weeks: inferWeeksFromItems(slotItems, importedStartDate),
         discovery: first.discovery || {},
         playlistsByDay,
+        flow: first.flow ? normalizePlaylistSortMode(first.flow) : null,
+        playlistSortByDay: Object.fromEntries(slotItems.filter((x) => x.flow && x.day_iso).map((x) => [x.day_iso, x.flow])),
         k: DEFAULT_K,
         max_per_artist: DEFAULT_MAX_PER_ARTIST,
         cooldown_days: DEFAULT_COOLDOWN_DAYS,
@@ -1802,6 +1827,7 @@ async function loadCandidatesForSelectedSlot() {
     });
 
     startDate = getStartOfWeekMonday(importedStartDate);
+    Object.values(importedSlots).forEach(upgradeSlotOrder);
     slots = importedSlots;
     selected = { slotId: null, dayISO: null };
 
@@ -1836,6 +1862,88 @@ async function loadCandidatesForSelectedSlot() {
     }
   }
 
+
+  // ---------------- Calendar of Rules.xlsx ----------------
+  function initCalendarLoader() {
+    const $ = (id) => document.getElementById(id);
+    const dialog = $("calendarDialog"), go = $("calendarGo");
+    if (!dialog) return;
+    let stop = null; // set while the slots are being created
+
+    window.openCalendarDialog = () => {
+      const next = getStartOfWeekMonday(todayStart());
+      if (next < todayStart()) next.setDate(next.getDate() + 7);
+      $("calendarStart").value = fmtLocalISODate(next);
+      $("calendarWarning").hidden = !Object.keys(slots).length;
+      $("calendarProgress").hidden = true;
+      go.disabled = false;
+      dialog.showModal();
+    };
+    $("btnLoadCalendar").addEventListener("click", window.openCalendarDialog);
+
+    const cancel = () => { if (stop) stop.abort(); else dialog.close(); };
+    $("calendarCancel").addEventListener("click", cancel);
+    dialog.addEventListener("cancel", (e) => { e.preventDefault(); cancel(); });
+    dialog.querySelector("form").addEventListener("submit", (e) => e.preventDefault());
+
+    async function getJSON(url, options) {
+      const res = await fetch(url, { ...options, signal: stop.signal });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    go.addEventListener("click", async () => {
+      const picked = new Date(`${$("calendarStart").value}T00:00:00`);
+      if (Number.isNaN(picked.getTime())) return $("calendarStart").reportValidity();
+      const monday = getStartOfWeekMonday(picked), weeks = Number($("calendarWeeks").value);
+      stop = new AbortController();
+      go.disabled = true;
+      $("calendarProgress").hidden = false;
+      $("calendarStatus").textContent = "Preparo le fasce…";
+      try {
+        const calendar = (await getJSON("/planner/api/calendar")).slots;
+        const made = {}, busy = {};
+        $("calendarBar").max = calendar.length;
+        for (const [i, { rule, discovery }] of calendar.entries()) {
+          $("calendarBar").value = i;
+          $("calendarStatus").textContent = `${i + 1} di ${calendar.length} · ${rule.name}, ${rule.start}`;
+          const { plan } = await getJSON("/planner/api/prepare_plan", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              discovery, rule: { ...rule, weeks }, max_per_artist: DEFAULT_MAX_PER_ARTIST,
+              window_start_iso: fmtLocalISODate(monday), exclude_by_day: busy,
+            }),
+          });
+          for (const [id, slot] of Object.entries(plan.slots)) {
+            made[id] = slot;
+            for (const [day, tracks] of Object.entries(slot.playlistsByDay)) (busy[day] ||= []).push(...tracks.map((t) => t.track_id));
+          }
+        }
+        // Only now: until here the current plan is untouched
+        slots = made;
+        startDate = monday;
+        selected = { slotId: null, dayISO: null };
+        save();
+        rebuildEverything();
+        renderSidebarEmpty("Calendario caricato. Seleziona una fascia.");
+        dialog.close();
+        if (!localStorage.getItem(LS_PLAN_KEY)?.includes(Object.keys(made).at(-1))) {
+          window.alert("Il browser non ha spazio per ricordare tutto il piano. Usa “Salva JSON” prima di chiudere la pagina.");
+        }
+      } catch (e) {
+        if (e.name === "AbortError") dialog.close();
+        else {
+          console.error(e);
+          $("calendarStatus").textContent = `Non riuscito: ${e.message}. Il piano attuale non è cambiato.`;
+          go.disabled = false;
+        }
+      } finally {
+        stop = null;
+      }
+    });
+  }
 
   function consumePlannerDraftFromSession() {
     const raw = sessionStorage.getItem("sisma_planner_draft");
@@ -2015,6 +2123,7 @@ async function loadCandidatesForSelectedSlot() {
       const nextMode = getNextPlaylistSortMode(currentMode);
 
       setPlaylistSortMode(slot, dayISO, nextMode);
+      reorderDay(slot, dayISO);
 
       save();
       updateSlotSortIndicator();
@@ -2073,11 +2182,16 @@ async function loadCandidatesForSelectedSlot() {
     const title = document.createElement("strong");
     title.textContent = "La tua settimana, da comporre.";
     const description = document.createElement("p");
-    description.textContent = "Crea una fascia dal Discovery oppure importa un piano JSON. Le tue playlist appariranno qui.";
+    description.textContent = "Crea una fascia da Discovery, carica il calendario di Rules.xlsx o importa un piano JSON. Le tue playlist appariranno qui.";
     const link = document.createElement("a");
     link.href = document.querySelector('.sisma-nav-link[href]')?.href || "/";
     link.textContent = "Apri Discovery";
-    box.append(title, description, link);
+    const load = document.createElement("button");
+    load.type = "button";
+    load.className = "btn";
+    load.textContent = "Carica calendario";
+    load.addEventListener("click", () => window.openCalendarDialog?.());
+    box.append(title, description, load, link);
     gridScroll.appendChild(box);
   }
   function initCalendarView() {
@@ -2116,6 +2230,7 @@ async function loadCandidatesForSelectedSlot() {
   bindScrollSync();
   initCandidatePoolEditMode();
   initSlotPlaylistSort();
+  initCalendarLoader();
   initCalendarView();
 
   // events

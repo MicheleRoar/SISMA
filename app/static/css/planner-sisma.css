@@ -132,3 +132,16 @@ html:has(.planner-page),.planner-page {height:100%;overflow:hidden}
 .planner-page .block-time {overflow:hidden;text-overflow:ellipsis}
 .planner-page #slotColorEdit {height:28px}
 .planner-page .pl-item-row {padding:0;margin:0;min-height:0}
+
+/* Calendar of Rules.xlsx */
+.calendar-dialog {width:min(480px,calc(100vw - 28px));padding:26px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text)}
+.calendar-dialog::backdrop {background:#05070899}
+.calendar-dialog h2 {margin:0 0 8px;font-size:1.35rem}
+.calendar-dialog p {margin:0;color:var(--muted);font-size:.9375rem}
+.calendar-fields {display:flex;flex-wrap:wrap;gap:16px;margin:18px 0}
+.calendar-fields label {display:grid;gap:6px;font-size:.875rem;color:var(--muted)}
+.calendar-fields :is(input,select) {height:40px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text)}
+.calendar-dialog .calendar-warning {color:#ffc888;margin-bottom:14px}
+.calendar-dialog progress {width:100%;height:8px;accent-color:var(--accent);margin:4px 0 8px}
+.calendar-actions {display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+.calendar-empty .btn {display:block;margin-bottom:14px}

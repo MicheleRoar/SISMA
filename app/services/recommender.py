@@ -1032,8 +1032,8 @@ class PlaylistRecommender:
                 region_set = {g.lower() for g in region_genres}
                 manual_in_region = [g for g in manual_genres if g.lower() in region_set]
                 if manual_in_region:
-                    return manual_in_region[:max_genres]
-            return manual_genres[:max_genres]
+                    return manual_in_region
+            return manual_genres  # all of them: the limit is for the genres of a region
 
         # NEW: balanced round-robin across regions
         if per_region:
@@ -1441,11 +1441,10 @@ class PlaylistRecommender:
                 if x not in seen:
                     seen.add(x)
                     picked.append(x)
-                    if len(picked) >= CAP:
-                        break
 
-            if len(picked) >= CAP:
-                break
+        if len(picked) > CAP:
+            # Keep the most popular, whatever the order of the genres in the list
+            picked = sorted(picked, key=lambda x: -pop_all[x])[:CAP]
 
         if picked:
             return np.asarray(picked, dtype=np.int64)

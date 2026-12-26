@@ -39,6 +39,22 @@
     return arr.length ? arr : [1, 2, 3, 4, 5];
   }
 
+  // Tracks already playing each day in the other slots of the saved plan. A slot
+  // at the same hours will be replaced, so its tracks are free again.
+  function busyTracksByDay(start, end) {
+    const out = {};
+    let plan = null;
+    try { plan = JSON.parse(localStorage.getItem("sisma_planner_plan_v1") || "null"); } catch { return out; }
+    const close = end === "00:00" ? "24:00" : end;
+    for (const slot of Object.values(plan?.slots || {})) {
+      if (!slot || (slot.start < close && slot.end > start)) continue;
+      for (const [day, tracks] of Object.entries(slot.playlistsByDay || {})) {
+        (out[day] ||= []).push(...(tracks || []).filter((t) => t.enabled !== false).map((t) => t.track_id).filter(Boolean));
+      }
+    }
+    return out;
+  }
+
   function setBusy(on) {
     btn.disabled = on;
     btn.textContent = on ? "Creo le playlist…" : "Aggiungi al Planner";
@@ -85,6 +101,8 @@
 
       const weekdays = getSelectedWeekdaysFromHidden();
       const discovery = buildDiscoveryPayloadFromForm(form);
+      const italian = document.getElementById("planner_italian")?.value;
+      if (italian) discovery.italian_share = Number(italian) / 100;
 
       const payload = {
         discovery,
@@ -100,6 +118,7 @@
         max_per_artist: 2,
         cooldown_days: 2,
         window_start_iso: windowStartISO || null,
+        exclude_by_day: busyTracksByDay(start, end),
       };
 
       const res = await fetch("/planner/api/prepare_plan", {

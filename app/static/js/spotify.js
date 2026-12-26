@@ -404,7 +404,7 @@
       const weekdays = new Set(normalizeWeekdays(slot.weekdays));
       const weeks = Math.max(1, Number(slot.weeks) || 1);
 
-      for (let c = 0; c < 14; c++) {
+      for (let c = 0; c < 28; c++) { // the 4 weeks of the calendar
         const weekIndex = Math.floor(c / 7) + 1;
         if (weekIndex > weeks) continue;
 

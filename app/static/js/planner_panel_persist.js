@@ -2,7 +2,7 @@
 //
 // The Discovery page's "Generate 50-song playlist" button submits a GET
 // form and reloads the whole page. The "Planner mode" panel fields
-// (slot name, color, start/end time, weeks, track order, weekdays) have
+// (slot name, color, start/end time, weeks, weekdays) have
 // hardcoded HTML defaults and aren't echoed back by the server, so every
 // reload silently resets them (e.g. start time back to 10:00) even if the
 // user had set something else before generating a preview.
@@ -20,8 +20,8 @@
     "planner_end",
     "planner_window_start",
     "planner_weeks",
-    "planner_track_order",
     "planner_weekdays",
+    "planner_italian",
   ];
 
   function getFields() {

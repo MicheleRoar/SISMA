@@ -28,6 +28,7 @@ PRESETS = {
         liveness_min=None, liveness_max=None,
 
         # --- planner controls ---
+        flow="rise",  # BPM during the slot: rise, fall or arc
         allow_explicit=False,
         fallback=True,
 
@@ -53,6 +54,7 @@ PRESETS = {
         speechiness_min=None, speechiness_max=None,
         liveness_min=None, liveness_max=None,
 
+        flow="fall",  # BPM during the slot: rise, fall or arc
         allow_explicit=False,
         fallback=True,
 
@@ -77,6 +79,7 @@ PRESETS = {
         speechiness_min=None, speechiness_max=None,
         liveness_min=None, liveness_max=None,
 
+        flow="fall",  # BPM during the slot: rise, fall or arc
         allow_explicit=False,
         fallback=True,
 
@@ -101,6 +104,7 @@ PRESETS = {
         speechiness_min=None, speechiness_max=None,
         liveness_min=None, liveness_max=None,
 
+        flow="rise",  # BPM during the slot: rise, fall or arc
         allow_explicit=False,
         fallback=True,
 
@@ -125,6 +129,7 @@ PRESETS = {
         speechiness_min=None, speechiness_max=None,
         liveness_min=None, liveness_max=None,
 
+        flow="rise",  # BPM during the slot: rise, fall or arc
         allow_explicit=False,
         fallback=True,
 
@@ -149,6 +154,7 @@ PRESETS = {
         speechiness_min=None, speechiness_max=None,
         liveness_min=None, liveness_max=None,
 
+        flow="fall",  # BPM during the slot: rise, fall or arc
         allow_explicit=False,
         fallback=True,
 
@@ -173,6 +179,7 @@ PRESETS = {
         speechiness_min=None, speechiness_max=None,
         liveness_min=None, liveness_max=None,
 
+        flow="fall",  # BPM during the slot: rise, fall or arc
         allow_explicit=False,
         fallback=True,
 
@@ -197,6 +204,7 @@ PRESETS = {
         speechiness_min=None, speechiness_max=None,
         liveness_min=None, liveness_max=None,
 
+        flow="fall",  # BPM during the slot: rise, fall or arc
         allow_explicit=False,
         fallback=True,
 

@@ -5,15 +5,19 @@ import copy
 import math
 import hashlib
 import json
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import cached_property
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 import numpy as np
 import pandas as pd
 
+from app.services.flow import normalize_flow, order_playlist
+from app.services.italian import ITALIAN_GENRES, closest_first, parse_share
 from app.services.presets import PRESETS
-from app.services.recommender import PlaylistRecommender
+from app.services.recommender import PlaylistRecommender, normalize_artists_field
 
 
 # ----------------------------
@@ -278,11 +282,17 @@ def _bridge_genres_from_results(
     return [g for g, _ in sorted(cnt.items(), key=lambda kv: kv[1], reverse=True)[:top_n]]
 
 
+# Enough candidates to cover a slot even with short tracks: the playlist is then cut by real length
+SHORT_TRACK_MINUTES = 3.0
+TYPICAL_MINUTES = 3.7
+MAX_TRACKS_PER_SLOT = 300
+
+
 def _compute_k_from_slot_duration(
     start_hhmm: str,
     end_hhmm: str,
     *,
-    avg_track_minutes: float = 3.0,
+    avg_track_minutes: float = SHORT_TRACK_MINUTES,
     k_min: int = 5,
     k_max: int = 50,
 ) -> int:
@@ -718,13 +728,19 @@ class PlannerService:
         else:
             pool2["match"] = 0.0
 
-        # Tracks inside the requested limits always come before the ones let in by widening them
-        rows = np.unique(np.concatenate([
-            p["_row_idx"].to_numpy(dtype=np.int64)
-            for p in (strict_pool, wide_pool) if p is not None and "_row_idx" in p.columns]))
-        inside = self.rec._filter_by_ranges(rows, self.rec._normalize_ranges(req.ranges))
-        pool2["in_range"] = pool2["track_id"].isin(self.rec.df["track_id"].iloc[inside])
-        pool2 = pool2.sort_values(["in_range", "match", "popularity"], ascending=False).reset_index(drop=True)
+        # What was asked comes first, then what comes closest to it. A chosen genre
+        # weighs more than a limit: widened limits are used before other genres.
+        #   0 everything asked for      1 only the popularity differs
+        #   2 right genre, wider limits 3 right limits, other genre    4 the rest
+        rows = [p["_row_idx"].to_numpy(dtype=np.int64)
+                for p in (strict_pool, wide_pool) if p is not None and "_row_idx" in p.columns]
+        in_range = self.rec._filter_by_ranges(np.unique(np.concatenate(rows)), self.rec._normalize_ranges(req.ranges))
+        track_ids = self.rec.df["track_id"]
+        ranged = pool2["track_id"].isin(track_ids.iloc[in_range])
+        asked = pool2["track_id"].isin(track_ids.iloc[rows[0]])
+        right_genre = pool2["track_id"].isin(track_ids.iloc[strict_universe_idx])
+        pool2["level"] = np.select([ranged & asked, ranged & right_genre, right_genre, ranged], [0, 1, 2, 3], 4)
+        pool2 = pool2.sort_values(["level", "match", "popularity"], ascending=[True, False, False]).reset_index(drop=True)
         return pool2
 
     def _split_popularity_buckets(self, pool_df: pd.DataFrame) -> Dict[str, pd.DataFrame]:
@@ -743,7 +759,10 @@ class PlannerService:
         df["popularity"] = pd.to_numeric(df.get("popularity", 0), errors="coerce").fillna(0.0)
 
         # Keep match first, popularity second.
-        df = df.sort_values(["match", "popularity"], ascending=[False, False]).reset_index(drop=True)
+        if "plays" in df.columns:
+            df = df.sort_values(["plays", "match", "popularity"], ascending=[True, False, False]).reset_index(drop=True)
+        else:
+            df = df.sort_values(["match", "popularity"], ascending=[False, False]).reset_index(drop=True)
 
         n = len(df)
         if n <= 4:
@@ -830,8 +849,15 @@ class PlannerService:
         day_isos: List[str],
         k: int,
         max_per_artist: int,
+        flow: str = "rise",
+        minutes: Optional[int] = None,
+        exclude_by_day: Optional[Dict[str, Set[str]]] = None,
     ) -> Dict[str, List[Dict[str, Any]]]:
         """
+        flow: playing order inside the slot (see flow.py).
+        minutes: stop as soon as a day has this much music.
+        exclude_by_day: tracks already playing that day in other slots.
+
         Distribute one master pool across all slot days.
         No track reuse inside the slot plan.
         Popularity buckets are spread across days in snake / seeded order.
@@ -842,86 +868,175 @@ class PlannerService:
         if pool_df is None or pool_df.empty:
             return {d: [] for d in day_isos}
 
-        # The rest of the pool (outside the limits) only fills what is still missing, in pass 2
-        first = pool_df[pool_df["in_range"]] if "in_range" in pool_df.columns else pool_df
+        # The rest of the pool only fills what is still missing, in pass 2
+        first = pool_df[pool_df["level"] == 0] if "level" in pool_df.columns else pool_df
         buckets = self._split_popularity_buckets(first)
         bucket_order = self._bucket_quota_for_k(k)
 
+        excluded = exclude_by_day or {}
         used_track_ids: Set[str] = set()
-        playlists_by_day: Dict[str, List[pd.Series]] = {d: [] for d in day_isos}
+        playlists_by_day: Dict[str, List[Dict[str, Any]]] = {d: [] for d in day_isos}
         artist_counts_by_day: Dict[str, Dict[str, int]] = {d: {} for d in day_isos}
 
         snake_days = self._snake_day_order(day_isos)
 
-        def can_take(day_iso: str, row: pd.Series) -> bool:
-            tid = str(row.get("track_id", "") or "").strip()
-            artist = str(row.get("artists", "") or "").strip().lower()
+        def rows_of(df: pd.DataFrame) -> List[Dict[str, Any]]:
+            rows = df.to_dict("records")
+            for row in rows:
+                row["_tid"] = str(row.get("track_id", "") or "").strip()
+                row["_artist"] = str(row.get("artists", "") or "").strip().lower()
+            return rows
 
-            if not tid or tid in used_track_ids:
-                return False
-            if len(playlists_by_day[day_iso]) >= int(k):
-                return False
-            if artist_counts_by_day[day_iso].get(artist, 0) >= int(max_per_artist):
-                return False
-            return True
+        def can_take(day_iso: str, row: Dict[str, Any]) -> bool:
+            return (bool(row["_tid"])
+                    and row["_tid"] not in used_track_ids
+                    and row["_tid"] not in excluded.get(day_iso, ())
+                    and artist_counts_by_day[day_iso].get(row["_artist"], 0) < int(max_per_artist))
 
-        def take_row(day_iso: str, row: pd.Series) -> None:
-            tid = str(row.get("track_id", "") or "").strip()
-            artist = str(row.get("artists", "") or "").strip().lower()
-
+        def take_row(day_iso: str, row: Dict[str, Any]) -> None:
             playlists_by_day[day_iso].append(row)
-            used_track_ids.add(tid)
-            artist_counts_by_day[day_iso][artist] = artist_counts_by_day[day_iso].get(artist, 0) + 1
+            used_track_ids.add(row["_tid"])
+            counts = artist_counts_by_day[day_iso]
+            counts[row["_artist"]] = counts.get(row["_artist"], 0) + 1
+
+        def take_next(day_iso: str, rows: List[Dict[str, Any]], cursors: Dict[str, int]) -> bool:
+            """First suitable row. One refused for a day stays refused: never look back."""
+            for i in range(cursors.get(day_iso, 0), len(rows)):
+                if can_take(day_iso, rows[i]):
+                    take_row(day_iso, rows[i])
+                    cursors[day_iso] = i + 1
+                    return True
+            cursors[day_iso] = len(rows)
+            return False
 
         # pass 1: seeded bucket distribution across days
         for bucket_name, quota in bucket_order:
-            if quota <= 0:
-                continue
-
-            bucket_df = buckets.get(bucket_name, pd.DataFrame())
-            if bucket_df is None or bucket_df.empty:
-                continue
-
-            bucket_rows = list(bucket_df.iterrows())
-            cursor = 0
-
-            for round_idx in range(quota):
-                day_cycle = snake_days if (round_idx % 2 == 0) else list(reversed(snake_days))
-
-                for day_iso in day_cycle:
-                    while cursor < len(bucket_rows):
-                        _, row = bucket_rows[cursor]
-                        cursor += 1
-
-                        if not can_take(day_iso, row):
-                            continue
-
-                        take_row(day_iso, row)
-                        break
+            bucket_rows = rows_of(buckets.get(bucket_name, pd.DataFrame()))
+            cursors: Dict[str, int] = {}
+            for round_idx in range(quota if bucket_rows else 0):
+                for day_iso in (snake_days if round_idx % 2 == 0 else reversed(snake_days)):
+                    if len(playlists_by_day[day_iso]) < int(k):
+                        take_next(day_iso, bucket_rows, cursors)
 
         # pass 2: fill remaining gaps from whole pool, also in snake order
-        changed = True
-        while changed:
-            changed = False
-            for day_iso in snake_days:
-                if len(playlists_by_day[day_iso]) >= int(k):
-                    continue
-
-                for _, row in pool_df.iterrows():
-                    if not can_take(day_iso, row):
-                        continue
-                    take_row(day_iso, row)
-                    changed = True
-                    break
+        all_rows, cursors = rows_of(pool_df), {}
+        waiting = [d for d in snake_days if len(playlists_by_day[d]) < int(k)]
+        while waiting:
+            waiting = [d for d in waiting if take_next(d, all_rows, cursors) and len(playlists_by_day[d]) < int(k)]
 
         out: Dict[str, List[Dict[str, Any]]] = {}
         for day_iso in day_isos:
-            day_df = pd.DataFrame(playlists_by_day[day_iso]).head(int(k)).copy()
-            out[day_iso] = _df_to_tracks_payload(day_df)
+            day_df = pd.DataFrame(playlists_by_day[day_iso])
+            if minutes and not day_df.empty:
+                # Enough music to cover the slot, by the real length of the tracks
+                played = day_df["track_id"].map(self._minutes).cumsum()
+                day_df = day_df.iloc[:int((played < minutes).sum()) + 1]
+            out[day_iso] = _df_to_tracks_payload(order_playlist(day_df, flow))
 
         return out
 
-        
+    # ---------- Italian share ----------
+
+    @cached_property
+    def _italian_rows(self) -> np.ndarray:
+        return np.asarray(self.rec.store.get_row_indices_by_genres(ITALIAN_GENRES), dtype=np.int64)
+
+    def _italian_pool(
+        self,
+        req: PlannerRequest,
+        exclude_track_ids: Set[str],
+        exclude_by_day: Optional[Dict[str, Set[str]]],
+    ) -> pd.DataFrame:
+        """Italian tracks for this slot: inside the limits first, then the closest ones."""
+        df = self.rec.df
+        rows = self.rec._filter_explicit_indices(self._italian_rows, allow_explicit=req.allow_explicit)
+        rows = self.rec._apply_exclusions(rows, exclude_artists=req.exclude_artists, exclude_genres=req.exclude_genres)
+        if req.exclude_keywords and len(rows):
+            text = self.rec._kw_blob.iloc[rows]
+            bad = np.logical_or.reduce([text.str.contains(w.lower(), regex=False).to_numpy() for w in req.exclude_keywords])
+            rows = rows[~bad]
+        rows, excess = closest_first(df, rows, self.rec._normalize_ranges(req.ranges))
+
+        pool = df.iloc[rows].copy()
+        pool["track_genre"] = [", ".join(g[:2]) for g in pool["genres_list"]]
+        pool["artists"] = pool["artists"].map(normalize_artists_field)
+        pool["match"] = (100 - 200 * excess).round(1)
+        plays = Counter(t for ids in (exclude_by_day or {}).values() for t in ids)
+        pool["plays"] = pool["track_id"].map(plays).fillna(0)
+        pool["step"] = np.ceil(excess / 0.05)  # equally close, within 5 points
+        pool = pool[~pool["track_id"].isin(exclude_track_ids)]
+        return pool.sort_values(["step", "plays", "popularity"], ascending=[True, True, False]).reset_index(drop=True)
+
+    def _distribute_with_italian_share(
+        self,
+        pool_df: pd.DataFrame,
+        italian_df: pd.DataFrame,
+        *,
+        share: float,
+        day_isos: List[str],
+        k: int,
+        max_per_artist: int,
+        flow: str,
+        minutes: Optional[int],
+        exclude_by_day: Optional[Dict[str, Set[str]]],
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """One track per day at a time, Italian or not, so that every day keeps the
+        share and gets tracks of the same quality. No track is used twice in the slot."""
+        italian_ids = set(self.rec.df["track_id"].iloc[self._italian_rows])
+        other = pool_df if pool_df is None or pool_df.empty else pool_df[~pool_df["track_id"].isin(italian_ids)]
+        sources = {name: [] if df is None or df.empty else df.to_dict("records") for name, df in (("it", italian_df), ("other", other))}
+        excluded = exclude_by_day or {}
+        used: Set[str] = set()
+        days = {d: {"tracks": [], "it": 0, "minutes": 0.0, "artists": Counter(), "at": {"it": 0, "other": 0}} for d in day_isos}
+
+        def take(day_iso: str, name: str) -> bool:
+            day, rows = days[day_iso], sources[name]
+            for i in range(day["at"][name], len(rows)):
+                row = rows[i]
+                tid, artist = str(row["track_id"]), str(row["artists"]).strip().lower()
+                if tid in used or tid in excluded.get(day_iso, ()) or day["artists"][artist] >= max_per_artist:
+                    continue
+                used.add(tid)
+                day["artists"][artist] += 1
+                day["tracks"].append(row)
+                day["minutes"] += float(self._minutes.get(tid, TYPICAL_MINUTES))
+                day["it"] += name == "it"
+                day["at"][name] = i + 1
+                return True
+            day["at"][name] = len(rows)
+            return False
+
+        def is_open(day_iso: str) -> bool:
+            day = days[day_iso]
+            return day["minutes"] < minutes if minutes else len(day["tracks"]) < k
+
+        waiting = self._snake_day_order(day_isos)
+        while waiting:
+            still = []
+            for day_iso in waiting:
+                day = days[day_iso]
+                italian_next = day["it"] < share * (len(day["tracks"]) + 1) - 0.5 + 1e-9
+                first, second = ("it", "other") if italian_next else ("other", "it")
+                if is_open(day_iso) and (take(day_iso, first) or take(day_iso, second)) and is_open(day_iso):
+                    still.append(day_iso)
+            waiting = still
+
+        out: Dict[str, List[Dict[str, Any]]] = {}
+        for day_iso in day_isos:
+            tracks = _df_to_tracks_payload(order_playlist(pd.DataFrame(days[day_iso]["tracks"]), flow))
+            for track in tracks:
+                track["italian"] = track["track_id"] in italian_ids
+            out[day_iso] = tracks
+        return out
+
+    @cached_property
+    def _minutes(self) -> pd.Series:
+        """Length of each track, in minutes."""
+        df = self.rec.df
+        ms = df["duration_ms"] if "duration_ms" in df.columns else pd.Series(0, index=df.index)
+        minutes = pd.to_numeric(ms, errors="coerce").fillna(0) / 60000
+        typical = minutes[minutes > 0].median() if (minutes > 0).any() else TYPICAL_MINUTES
+        return minutes.where(minutes > 0, typical).set_axis(df["track_id"])
 
     def get_candidates_for_discovery_payload(
         self,
@@ -1009,6 +1124,8 @@ class PlannerService:
         exclude_track_ids_global: Optional[Set[str]] = None,
         seed: int = 42,
         slot_id: str = "slot",
+        minutes: Optional[int] = None,
+        exclude_by_day: Optional[Dict[str, Set[str]]] = None,
     ) -> Dict[str, Any]:
         """
         Generate playlists for multiple days for a single slot.
@@ -1025,25 +1142,54 @@ class PlannerService:
 
         req = self._parse_discovery_payload(discovery_payload)
 
+        # Tracks of other slots can sit in this pool too: ask for as many more
+        busy = set().union(*(exclude_by_day or {}).values())
         total_needed = len(day_isos) * int(k)
         rs = _stable_int_seed(str(seed), slot_id, "master_pool")
 
         master_pool = self._build_master_pool(
             req,
-            total_needed=total_needed,
+            total_needed=total_needed + len(busy),
             random_state=rs,
             exclude_track_ids=exclude_track_ids_global,
         )
 
-        playlists_by_day = self._distribute_pool_across_days(
-            master_pool,
-            day_isos=day_isos,
-            k=int(k),
-            max_per_artist=int(max_per_artist),
-        )
+        # Within a level, tracks that never play in the other slots of the plan come first
+        if master_pool is not None and not master_pool.empty:
+            plays = Counter(t for ids in (exclude_by_day or {}).values() for t in ids)
+            master_pool["plays"] = master_pool["track_id"].map(plays).fillna(0)
+            master_pool = master_pool.sort_values(["level", "plays"], kind="stable").reset_index(drop=True)
+
+        preset = PRESETS.get(str(discovery_payload.get("preset") or discovery_payload.get("preset_name") or "").strip())
+        flow = normalize_flow(discovery_payload.get("flow"), preset)
+        share = parse_share(discovery_payload.get("italian_share"))
+        if share:
+            playlists_by_day = self._distribute_with_italian_share(
+                master_pool,
+                self._italian_pool(req, exclude_track_ids_global, exclude_by_day),
+                share=share,
+                day_isos=day_isos,
+                k=int(k),
+                max_per_artist=int(max_per_artist),
+                flow=flow,
+                minutes=minutes,
+                exclude_by_day=exclude_by_day,
+            )
+        else:
+            playlists_by_day = self._distribute_pool_across_days(
+                master_pool,
+                day_isos=day_isos,
+                k=int(k),
+                max_per_artist=int(max_per_artist),
+                flow=flow,
+                minutes=minutes,
+                exclude_by_day=exclude_by_day,
+            )
 
         report: Dict[str, Any] = {
             "k": int(k),
+            "flow": flow,
+            "italian_share": share or None,
             "max_per_artist": int(max_per_artist),
             "cooldown_days": int(cooldown_days),  # kept for compatibility; not active in slot-global mode
             "strict_semantics": bool(req.strict_semantics),
@@ -1116,8 +1262,11 @@ class PlannerService:
         max_per_artist: int = 2,
         cooldown_days: int = 2,
         window_start_iso: Optional[str] = None,
+        exclude_by_day: Optional[Dict[str, Set[str]]] = None,
     ) -> Dict[str, Any]:
         """
+        exclude_by_day: {"YYYY-MM-DD": track ids of the other slots of that day}
+
         Build a complete planner slot package for the frontend.
 
         Returns:
@@ -1137,7 +1286,6 @@ class PlannerService:
         START_DAY = "10:00"
         END_DAY = "24:00"
         STEP_MIN = 30
-        COLS = 14
 
         def _time_to_min(t: str) -> int:
             hh, mm = t.split(":")
@@ -1167,22 +1315,24 @@ class PlannerService:
         color = str(rule.get("color") or "#FFD403").strip() or "#FFD403"
         slot_start = str(rule.get("start") or "10:00").strip() or "10:00"
         slot_end = str(rule.get("end") or "11:00").strip() or "11:00"
+        if slot_end == "00:00":
+            slot_end = END_DAY  # a time field writes midnight like this
 
 
         computed_k = _compute_k_from_slot_duration(
         slot_start,
         slot_end,
-        avg_track_minutes=3.0,
         k_min=5,
-        k_max=50,
+        k_max=MAX_TRACKS_PER_SLOT,
         )
+        slot_minutes = _time_to_min(slot_end) - _time_to_min(slot_start)
 
         weeks = int(rule.get("weeks", 2) or 2)
-        weeks = max(1, min(weeks, 8))
+        weeks = max(1, min(weeks, 4))  # what the calendar shows
 
         weekdays = _normalize_weekdays(rule.get("weekdays") or DEFAULT_WEEKDAYS)
 
-        day_isos = _compute_day_isos(window_start, weeks, weekdays, cols=COLS)
+        day_isos = _compute_day_isos(window_start, weeks, weekdays, cols=7 * weeks)
 
         # stable fingerprint
         disc_fingerprint = hashlib.sha256(
@@ -1201,6 +1351,8 @@ class PlannerService:
             max_per_artist=int(max_per_artist),
             cooldown_days=int(cooldown_days),
             exclude_track_ids_global=set(),
+            minutes=slot_minutes if slot_minutes > 0 else None,
+            exclude_by_day=exclude_by_day,
             seed=_stable_int_seed("plan", rule_id, startDateISO),
             slot_id=rule_id,
         )
@@ -1229,6 +1381,7 @@ class PlannerService:
             "weeks": weeks,
             "weekdays": weekdays,
             "k": int(computed_k),
+            "flow": report.get("flow"),
             "max_per_artist": int(max_per_artist),
             "cooldown_days": int(cooldown_days),
             "discovery": discovery_payload,

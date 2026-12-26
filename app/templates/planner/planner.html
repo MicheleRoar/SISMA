@@ -16,7 +16,24 @@
   {% include "components/navigation.html" %}
   <div class="wrap planner-wrap">
 
-    <header class="sisma-heading"><div class="sisma-topline"><span>WORKSPACE / <strong>PLANNER</strong></span></div><div class="sisma-heading-row"><div><h1>La settimana prende ritmo.</h1><p>Organizza il suono del tuo spazio, ora per ora.</p></div><div class="heading-actions"><button id="btnLoadPlan" class="btn secondary" type="button">Importa piano</button><input id="fileLoadPlan" type="file" accept="application/json" hidden><button id="btnCommitSpotify" class="btn" type="button">Esporta su Spotify</button></div></div></header>
+    <header class="sisma-heading"><div class="sisma-topline"><span>WORKSPACE / <strong>PLANNER</strong></span></div><div class="sisma-heading-row"><div><h1>La settimana prende ritmo.</h1><p>Organizza il suono del tuo spazio, ora per ora.</p></div><div class="heading-actions"><button id="btnLoadCalendar" class="btn secondary" type="button">Carica calendario</button><button id="btnLoadPlan" class="btn secondary" type="button">Importa piano</button><input id="fileLoadPlan" type="file" accept="application/json" hidden><button id="btnCommitSpotify" class="btn" type="button">Esporta su Spotify</button></div></div></header>
+
+    <dialog id="calendarDialog" class="calendar-dialog" aria-labelledby="calendarTitle">
+      <form method="dialog">
+        <h2 id="calendarTitle">Carica il calendario</h2>
+        <p>Crea le <span id="calendarCount">27</span> fasce di Rules.xlsx, dal lunedì alla domenica, ognuna con i suoi parametri e i suoi generi.</p>
+        <div class="calendar-fields">
+          <label>Da lunedì <input type="date" id="calendarStart" required></label>
+          <label>Settimane <select id="calendarWeeks"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+        </div>
+        <p id="calendarWarning" class="calendar-warning" hidden>Il piano attuale verrà sostituito. Se ti serve, annulla e usa prima “Salva JSON”.</p>
+        <div id="calendarProgress" hidden><progress id="calendarBar" max="27" value="0"></progress><p id="calendarStatus" role="status"></p></div>
+        <div class="calendar-actions">
+          <button type="button" class="btn secondary" id="calendarCancel">Annulla</button>
+          <button type="button" class="btn" id="calendarGo">Crea il calendario</button>
+        </div>
+      </form>
+    </dialog>
 
     <main class="planner-workspace" id="workspace">
 

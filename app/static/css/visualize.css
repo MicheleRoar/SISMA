@@ -99,3 +99,4 @@
  .vz-map {height:420px}.vz-funnel li {grid-template-columns:minmax(0,1fr) auto 52px;gap:4px 12px}.vz-track {grid-column:1/-1;grid-row:2;height:8px}
  .sisma-nav-link svg {display:none}.sisma-nav .sisma-nav-link {padding:8px 7px;font-size:.75rem}
 }
+.vz-chips .vz-more {border-style:dashed;color:var(--accent)}

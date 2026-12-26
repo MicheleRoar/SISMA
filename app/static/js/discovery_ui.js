@@ -64,6 +64,7 @@
       ["Mood", $("valence_out").textContent],
       ["Volume", $("loudness_out").textContent],
       ["BPM", lo != null || hi != null ? bpm.replace(" BPM", "") : "Liberi"],
+      ["Andamento", $("flow").selectedOptions[0]?.textContent.split(":")[0]],
       ["Brano di partenza", $("enable_song_mode").checked ? val("song_query") : ""],
       ["Generi", some(list("genres"), "Tutti")],
       ["Artisti", some(list("artists"), "Tutti")],

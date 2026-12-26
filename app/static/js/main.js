@@ -205,6 +205,7 @@
     // advanced numeric min/max
     setIfPresent("tempo_min", p.tempo_min);
     setIfPresent("tempo_max", p.tempo_max);
+    setIfPresent("flow", p.flow);
 
     setIfPresent("instrumentalness_min", p.instrumentalness_min);
     setIfPresent("instrumentalness_max", p.instrumentalness_max);

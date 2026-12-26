@@ -214,6 +214,12 @@
                        value="{{ defaults.tempo_max if defaults.tempo_max is defined else '' }}">
               </div>
               <input type="hidden" id="tempo" name="tempo" value="{{ defaults.tempo }}">
+              <label for="flow"><strong>Andamento</strong></label>
+              <select id="flow" name="flow">
+                {% for value, label in [("rise", "Sale: BPM dal basso all'alto"), ("fall", "Scende: BPM dall'alto al basso"), ("arc", "Arco: sale, poi scende")] %}
+                <option value="{{ value }}"{% if defaults.get("flow", "rise") == value %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
             </div>
       </section>
 
@@ -543,16 +549,14 @@
                 </select>
               </div>
 
-              <div class="row planner-track-order-row">
-                <label><strong>Ordine dei brani</strong></label>
-                <select id="planner_track_order">
-                  <option value="default" selected>Predefinito</option>
-                  <option value="tempo_asc">BPM ↑</option>
-                  <option value="tempo_desc">BPM ↓</option>
+              <div class="row">
+                <label for="planner_italian"><strong>Musica italiana</strong></label>
+                <select id="planner_italian">
+                  <option value="" selected>Libera</option>
+                  {% for share in [30, 50, 70, 100] %}<option value="{{ share }}">{{ share }}%</option>
+                  {% endfor %}
                 </select>
               </div>
-
-
 
               <div class="row planner-weekdays-row">
                 <label><strong>Giorni</strong></label>
