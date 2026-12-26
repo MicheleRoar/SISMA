@@ -30,12 +30,40 @@
         {% endif %}
 
         <div class="extender-sources" role="tablist">
-          <button type="button" role="tab" class="extender-source is-active" data-source="catalog" aria-selected="true">Dal catalogo locale</button>
+          <button type="button" role="tab" class="extender-source is-active" data-source="slot" aria-selected="true">Per fascia</button>
+          <button type="button" role="tab" class="extender-source" data-source="catalog" aria-selected="false">Dal catalogo locale</button>
           <button type="button" role="tab" class="extender-source" data-source="spotify" aria-selected="false">Dalle playlist Spotify</button>
           <button type="button" role="tab" class="extender-source" data-source="csv" aria-selected="false">Da un CSV Exportify</button>
         </div>
 
-        <form id="extCatalogForm" class="extender-panel" data-panel="catalog">
+        <form id="extSlotForm" class="extender-panel" data-panel="slot">
+          <div class="extender-grid">
+            <label>Fascia o preset
+              <select name="slot" id="extSlot">
+                {% for group, items in profiles | groupby("group") | reverse %}
+                <optgroup label="{{ group }}">
+                  {% for p in items %}<option value="{{ p.id }}">{{ p.label }}</option>
+                  {% endfor %}
+                </optgroup>
+                {% endfor %}
+              </select>
+            </label>
+            <label>Musica
+              <select name="music">
+                <option value="all">Tutti i generi della fascia</option>
+                <option value="italian">Solo italiana</option>
+              </select>
+            </label>
+            <label>Dall'anno <input type="number" name="year_from" min="1900" max="2100" placeholder="es. 1960" /></label>
+            <label>All'anno <input type="number" name="year_to" min="1900" max="2100" placeholder="es. 1999" /></label>
+            <label>Popolarità minima <input type="number" name="min_popularity" value="30" min="0" max="100" /></label>
+            <label>Max tracce <input type="number" name="limit" value="500" min="1" max="5000" /></label>
+          </div>
+          <p class="extender-hint" id="extSlotLimits"></p>
+          <button class="btn extender-btn" type="submit">Cerca canzoni per questa fascia</button>
+        </form>
+
+        <form id="extCatalogForm" class="extender-panel is-hidden" data-panel="catalog">
           <div class="extender-grid">
             <label>Generi (separati da virgola)
               <input type="text" name="genres" placeholder="es. nu jazz, italo disco" autocomplete="off" />
@@ -134,6 +162,7 @@
     </main>
   </div>
 
+  <script>window.SISMA_SLOTS = {{ profiles | tojson }};</script>
   <script src="{{ url_for('static', filename='js/spotify.js') }}"></script>
   <script src="{{ url_for('static', filename='js/extender.js') }}"></script>
 </body>

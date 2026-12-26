@@ -11,10 +11,11 @@ import pandas as pd
 
 from scripts.deduplicate_tracks_and_artists import normalize_text
 
-from . import reccobeats
+from . import cleaning, reccobeats
 from .catalog import Catalog
 from .extensions import ARTIST_COLUMNS, FEATURE_COLS, SOURCE_COLUMN, TRACK_COLUMNS, load_active, write_batch
 from .genre_builder import parse_list
+from .italian import ITALIAN_GENRES
 from .spotify_client import SpotifyClient, SpotifyError
 
 # Above this Spotify considers a track to be made almost entirely of spoken words.
@@ -65,6 +66,53 @@ class ExtenderService:
             # Tracks the cleaning removed must not come back through a generic search.
             exclude_ids=set(dataset["track_id"].astype(str)) | store.cleaned_out_ids)
         return self._build_preview(dataset, found, [], progress, source="Catalogo locale", limit=limit)
+
+    def preview_slot(self, store, profile: dict, *, italian_only: bool, year_from: Optional[int], year_to: Optional[int],
+                     min_popularity: int, limit: int, progress: Progress, in_dataset: Optional[int] = None) -> dict:
+        """New songs of the local catalog that fit a time slot: its limits, genres and exclusions."""
+        progress("Cerco gli artisti con i generi della fascia…")
+        banned = set(profile["exclude_genres"])
+        artists = self.catalog.artists_with_genres(ITALIAN_GENRES if italian_only else profile["genres"])
+        mains = [a for a, genres in artists.items() if not self._unwanted(genres, banned)]
+
+        progress(f"Cerco tra i brani di {len(mains):,} artisti…".replace(",", "."))
+        dataset = self._dataset(store)
+        limit = max(1, min(int(limit), MAX_RESULTS))
+        found = self.catalog.tracks_in_ranges(
+            artist_ids=mains, ranges=profile["ranges"], min_popularity=min_popularity,
+            exclude_words=profile["exclude_words"], exclude_artists=profile["exclude_artists"],
+            exclude_ids=set(dataset["track_id"].astype(str)) | store.cleaned_out_ids,
+            max_speechiness=SPEECH_THRESHOLD, limit=max(3 * limit, MAX_RESULTS))
+
+        if len(found):
+            progress("Cerco l'anno della prima uscita…")
+            found["clean_year"] = self._first_years(found)
+            if year_from or year_to:
+                found = found[found["clean_year"].between(year_from or 1, year_to or 9999)]
+
+        source = f"Catalogo per {profile['label']}" + (" (italiana)" if italian_only else "")
+        preview = self._build_preview(dataset, found, [], progress, source=source)
+        # Guests count too: SISMA gives a track the genres of all its artists.
+        fits = [not self._unwanted([g for a in ids for g in preview["artists"][a]["genres"]], banned)
+                for ids in preview["tracks"]["id_artists"]]
+        preview["tracks"] = preview["tracks"][pd.Series(fits, dtype=bool)].head(limit).reset_index(drop=True)
+        preview["summary"].update(new=len(preview["tracks"]), in_dataset=in_dataset)
+        return preview
+
+    @staticmethod
+    def _unwanted(genres: List[str], banned: Set[str]) -> bool:
+        return any(g in banned or cleaning.KIDS_NOISE_GENRES.search(g) or cleaning.SPOKEN_GENRES.search(g) for g in genres)
+
+    def _first_years(self, tracks: pd.DataFrame) -> pd.Series:
+        """Year of the first edition: a 2013 remaster of a 1977 song counts as 1977."""
+        main = tracks["id_artists"].map(lambda ids: ids[0] if ids else "")
+        editions, _ = cleaning.catalog_editions(
+            self.catalog.tracks_parquet, set(main) - {""}, set(), tracks["id"],
+            titles=pd.DataFrame({"main": main, "name": tracks["name"]}))
+        keys = pd.Series([cleaning.song_key(n, a) for n, a in zip(tracks["name"], main)], index=tracks.index)
+        own = cleaning.release_year(tracks["release_date"])
+        years = pd.concat([keys.map(editions["year"]), own.where(own > 0)], axis=1).min(axis=1)
+        return years.fillna(0).astype(int)
 
     def preview_playlists(self, store, client: SpotifyClient, playlist_ids: List[str], progress: Progress,
                           use_reccobeats: bool = True) -> dict:
@@ -236,7 +284,7 @@ class ExtenderService:
             genres = list(dict.fromkeys(g for a in t.id_artists for g in artists[a]["genres"]))
             rows.append({
                 "id": t.id, "name": t.name, "artists": t.artists, "id_artists": t.id_artists,
-                "release_date": str(t.release_date or ""), "popularity": int(t.popularity or 0),
+                "release_date": str(getattr(t, "clean_year", 0) or t.release_date or ""), "popularity": int(t.popularity or 0),
                 "tempo": round(float(t.tempo), 1), "energy": round(float(t.energy), 2),
                 "valence": round(float(t.valence), 2), "genres": genres,
                 "features_source": getattr(t, SOURCE_COLUMN),
@@ -276,6 +324,6 @@ class ExtenderService:
         used = sorted({a for ids in tracks["id_artists"] for a in ids})
         rows = [{**preview["artists"][a], "genres": genres[a]} for a in used if genres[a]]
         batch = write_batch(
-            self.ext_dir, tracks[TRACK_COLUMNS + [SOURCE_COLUMN]],
+            self.ext_dir, tracks[TRACK_COLUMNS + [SOURCE_COLUMN] + [c for c in ("clean_year",) if c in tracks]],
             pd.DataFrame(rows, columns=ARTIST_COLUMNS), preview["source"])
         return {"batch": batch, "skipped_no_genre": skipped}

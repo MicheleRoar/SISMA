@@ -159,12 +159,7 @@ def test_backup_can_be_restored(tmp_path):
 def test_presets_match_the_calendar():
     from app.services.calendar import rules_calendar
     slots = {(s["rule"]["weekdays"][0], s["rule"]["name"]): s["discovery"] for s in rules_calendar()}
-    pairs = {
-        "Warm-up Daytime": "Warm-up", "Lunch Orders (Variety)": "Pranzo · ordini",
-        "Lunch Consumption (Slow Down)": "Pranzo · consumo", "Afternoon Walk-in (Upsell)": "Walk-in",
-        "Aperitivo (High Spend Push)": "Aperitivo", "Dinner Orders (Efficiency)": "Cena 1 · ordini",
-        "Dinner Consumption (Stability)": "Cena 1 · consumo", "Closing / Soft Exit": "Chiusura",
-    }
+    from app.services.slot_profiles import PRESET_SLOTS as pairs
     assert set(pairs) == set(PRESETS)
     for preset, name in pairs.items():
         for key in ["flow"] + [f"{f}_{m}" for f in ("tempo", "energy", "danceability", "valence") for m in ("min", "max")]:

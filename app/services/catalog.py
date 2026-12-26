@@ -8,6 +8,7 @@ popularity and artist genres.
 from __future__ import annotations
 
 import json
+import tempfile
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
@@ -109,6 +110,57 @@ class Catalog:
             ids.update(r[0] for r in con.execute(
                 f"SELECT id FROM {_artists_csv(path)} WHERE {cond}", params).fetchall())
         return sorted(ids)
+
+    def artists_with_genres(self, genres: List[str]) -> Dict[str, List[str]]:
+        """Artist id -> genres, for artists with one of these. As everywhere in SISMA, an
+        artist known to the archive has the archive's genres and not the catalog's."""
+        cond = " OR ".join(["contains(genres, ?) OR contains(genres, ?)"] * len(genres))
+        params = [p for g in genres for p in (f"'{g}'", f'"{g}"')]
+        archive, catalog = _artists_csv(self.archive_artists_csv), _artists_csv(self.artists_csv)
+        with self._connect() as con:
+            rows = con.execute(f"SELECT id, genres FROM {archive} WHERE {cond}", params).fetchall()
+            rows += con.execute(
+                f"""SELECT id, genres FROM {catalog} WHERE ({cond})
+                    AND id NOT IN (SELECT id FROM {archive} WHERE id IS NOT NULL AND genres <> '[]')""", params).fetchall()
+        return {aid: parse_list(g) for aid, g in rows}
+
+    def tracks_in_ranges(
+        self,
+        *,
+        artist_ids: Iterable[str],
+        ranges: Dict[str, List[float]],
+        min_popularity: int,
+        exclude_words: Iterable[str] = (),
+        exclude_artists: Iterable[str] = (),
+        exclude_ids: Iterable[str] = (),
+        max_speechiness: float = 1.0,
+        limit: int = 3000,
+    ) -> pd.DataFrame:
+        """Most popular non-explicit tracks by these main artists, inside the ranges."""
+        where, params = ["t.popularity >= ?", "t.explicit = 0", "t.speechiness <= ?"], [int(min_popularity), float(max_speechiness)]
+        for feature, (low, high) in ranges.items():
+            if feature not in TRACK_COLUMNS:
+                raise ValueError(feature)
+            where.append(f"t.{feature} BETWEEN ? AND ?")
+            params += [float(low), float(high)]
+        for word in exclude_words:
+            where.append("NOT contains(lower(t.name), ?)")
+            params.append(word)
+        for name in exclude_artists:
+            where.append("NOT contains(lower(t.artists), ?)")
+            params.append(name)
+        with self._connect() as con:
+            con.execute("SET memory_limit = '2GB'")
+            con.execute("SET temp_directory = '" + tempfile.gettempdir().replace("'", "''") + "/sisma_duckdb'")
+            con.register("mains", pd.DataFrame({"id": sorted(set(artist_ids))}, dtype="object"))
+            con.register("excluded", pd.DataFrame({"id": list(exclude_ids)}, dtype="object"))
+            df = con.execute(
+                f"""SELECT t.* FROM {self._tracks} t
+                    WHERE {' AND '.join(where)}
+                      AND substr(t.id_artists, 3, 22) IN (SELECT id FROM mains)
+                      AND NOT EXISTS (SELECT 1 FROM excluded e WHERE e.id = t.id)
+                    ORDER BY t.popularity DESC, t.id LIMIT ?""", params + [int(limit)]).df()
+        return self._to_tracks(df)
 
     def artist_ids_by_name(self, names: Iterable[str]) -> Dict[str, str]:
         """lower-case name -> id of the most followed artist with that name."""

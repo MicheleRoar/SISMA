@@ -100,6 +100,19 @@
     search("preview/catalog", { ...f, genres: splitList(f.genres), artists: splitList(f.artists) });
   });
 
+  $("extSlotForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    search("preview/slot", Object.fromEntries(new FormData(e.target)));
+  });
+
+  function showSlotLimits() {
+    const { ranges } = window.SISMA_SLOTS.find((p) => p.id === $("extSlot").value);
+    const pct = ([a, b]) => `${Math.round(a * 100)}–${Math.round(b * 100)}%`;
+    $("extSlotLimits").textContent = `Limiti: ${ranges.tempo.join("–")} BPM · energia ${pct(ranges.energy)} · danceability ${pct(ranges.danceability)} · mood ${pct(ranges.valence)}. L'anno è quello della prima uscita. La ricerca può richiedere un minuto.`;
+  }
+  $("extSlot").addEventListener("change", showSlotLimits);
+  showSlotLimits();
+
   $("extCsvForm").addEventListener("submit", (e) => {
     e.preventDefault();
     search("preview/csv", new FormData(e.target));
@@ -165,6 +178,7 @@
     const lines = [];
     if (s.read != null) lines.push(`Lette <strong>${s.read}</strong> tracce, ${s.present} già nel dataset`);
     lines.push(`<strong>${s.new}</strong> tracce nuove`);
+    if (s.in_dataset != null) lines.push(`oggi SISMA ne ha ${s.in_dataset.toLocaleString("it")} adatte a questa ricerca`);
     if (s.duplicates) lines.push(`${s.duplicates} doppioni esclusi (stesso brano e artista, altra edizione)`);
     if (s.missing) lines.push(`${s.missing} escluse perché senza audio features`);
     if (s.reccobeats) lines.push(`${s.reccobeats} con features di ReccoBeats`);

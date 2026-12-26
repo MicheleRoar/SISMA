@@ -266,3 +266,27 @@ def test_exportify_import(env):
     assert c.post("/extender/api/apply", json={"job_id": job, "track_ids": [t["id"] for t in p["tracks"]]}).get_json()["ok"]
     row = store().get_df().set_index("track_name").loc["Per sempre"]
     assert (row["tempo"], row["year"], row["features_source"]) == (123.015, 2026, "exportify")
+
+
+def test_slot_preview(env):
+    service, store = env
+    profile = {"label": "Prova", "genres": ["jazz"], "exclude_genres": ["new pop"], "exclude_artists": [], "exclude_words": ["夜"],
+               "ranges": {"tempo": [90, 110], "energy": [0.5, 0.7], "danceability": [0.4, 0.6], "valence": [0.6, 0.8]}}
+    options = dict(italian_only=False, year_from=None, year_to=None, min_popularity=0, limit=50, progress=print)
+    # "No Tempo" is out of the limits.
+    p = service.preview_slot(store(), profile, **options)
+    assert names(p) == ["Ancient", "Hidden", "朝"]
+    assert list(p["tracks"]["clean_year"]) == [1980, 2023, 2023]
+    assert names(service.preview_slot(store(), profile, **{**options, "year_to": 1999})) == ["Ancient"]
+    assert names(service.preview_slot(store(), {**profile, "ranges": {**profile["ranges"], "tempo": [50, 60]}}, **options)) == []
+    # Anna is Italian for the archive.
+    assert names(service.preview_slot(store(), profile, **{**options, "italian_only": True})) == ["New Song"]
+
+    service.apply(p, list(p["tracks"]["id"]), {})
+    assert store().get_df().set_index("track_name").loc["Ancient", "year"] == 1980
+
+
+def test_every_slot_is_a_profile():
+    from app.services.slot_profiles import slot_profiles
+    profiles = slot_profiles()
+    assert len(profiles) == 35 and all(p["genres"] and p["ranges"]["tempo"][0] > 0 for p in profiles.values())

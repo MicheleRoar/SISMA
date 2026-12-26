@@ -6,6 +6,7 @@ from flask import Blueprint, current_app, jsonify, render_template, request
 from app.services import exportify
 from app.services.extensions import active_batch_ids, list_batches, set_batch_active
 from app.services.jobs import JobBusy
+from app.services.slot_profiles import slot_profiles, tracks_in_dataset
 from app.services.spotify_client import SpotifyClient, SpotifyError, parse_playlist_id
 
 bp = Blueprint("extender", __name__, url_prefix="/extender")
@@ -47,7 +48,9 @@ def _batches_payload() -> dict:
 
 @bp.get("/")
 def index():
-    return render_template("extender/index.html", catalog_available=_service().catalog.available())
+    return render_template(
+        "extender/index.html", catalog_available=_service().catalog.available(),
+        profiles=[{k: p[k] for k in ("id", "label", "group", "ranges")} for p in slot_profiles().values()])
 
 
 @bp.post("/api/playlists")
@@ -107,6 +110,32 @@ def api_preview_catalog():
 
     service, store = _service(), current_app.config["DATASTORE"]
     return _start(lambda progress: service.preview_catalog(store, filters, progress))
+
+
+@bp.post("/api/preview/slot")
+def api_preview_slot():
+    payload = request.get_json(silent=True) or {}
+    profile = slot_profiles().get(str(payload.get("slot") or ""))
+    if profile is None:
+        return _error("Scegli una fascia.")
+    try:
+        def number(name, default=None):
+            value = payload.get(name)
+            return default if value in (None, "") else int(value)
+
+        year_from, year_to = number("year_from"), number("year_to")
+        min_popularity, limit = max(0, min(number("min_popularity", 30), 100)), number("limit", 500)
+    except (TypeError, ValueError):
+        return _error("Anni, popolarità e numero di tracce devono essere numeri interi.")
+    if year_from and year_to and year_from > year_to:
+        return _error("L'anno iniziale è successivo a quello finale.")
+
+    italian_only = payload.get("music") == "italian"
+    service, store, rec = _service(), current_app.config["DATASTORE"], current_app.config["RECOMMENDER"]
+    return _start(lambda progress: service.preview_slot(
+        store, profile, italian_only=italian_only, year_from=year_from, year_to=year_to,
+        min_popularity=min_popularity, limit=limit, progress=progress,
+        in_dataset=tracks_in_dataset(rec, profile, italian_only)))
 
 
 @bp.post("/api/preview/csv")

@@ -79,8 +79,11 @@ def _key_artist(ids: List[str], composers: set) -> str:
     return "+".join(sorted(ids)) if ids[0] in composers else ids[0]
 
 
-def catalog_editions(catalog_parquet: Path, main_artists, composers: set, ids):
+def catalog_editions(catalog_parquet: Path, main_artists, composers: set, ids, titles: Optional[pd.DataFrame] = None):
     """
+    titles: columns main (artist id) and name. With it, only the songs that start like
+    one of these are read: much faster than whole discographies.
+
     What the catalog knows about every song by the given artists, by song key:
     popularity (best edition), year (first release), live_id/live_ms (id and
     duration of the most popular studio edition).
@@ -95,6 +98,10 @@ def catalog_editions(catalog_parquet: Path, main_artists, composers: set, ids):
     con.register("mains", pd.DataFrame({"main": sorted(main_artists)}))
     con.register("composers", pd.DataFrame({"main": sorted(composers)}, dtype="object"))
     con.register("wanted", pd.DataFrame({"id": list(ids)}))
+    same_start = ""
+    if titles is not None:
+        con.register("titles", titles[["main", "name"]])
+        same_start = "SEMI JOIN (SELECT main, lower(substr(trim(name), 1, 4)) AS start FROM titles) s ON c.main = s.main AND lower(substr(trim(c.name), 1, 4)) = s.start"
     con.execute(f"""
         CREATE TEMP TABLE t AS SELECT *, hash(artist, name) AS k FROM (
         SELECT id, name, popularity::UTINYINT AS popularity, duration_ms,
@@ -102,8 +109,8 @@ def catalog_editions(catalog_parquet: Path, main_artists, composers: set, ids):
                CASE WHEN y BETWEEN 1900 AND 2100 THEN y::SMALLINT END AS y
         FROM (SELECT *, substr(id_artists, 3, 22) AS main,
                      try_cast(substr(release_date, 1, 4) AS INTEGER) AS y
-              FROM read_parquet('{path}') WHERE popularity >= 1 AND name IS NOT NULL)
-        SEMI JOIN mains USING (main))""")
+              FROM read_parquet('{path}') WHERE popularity >= 1 AND name IS NOT NULL) c
+        SEMI JOIN mains USING (main) {same_start})""")
     own = con.execute("SELECT id, popularity FROM t SEMI JOIN wanted USING (id)").df()
     # Aggregate on integers only (title hash, row number): with strings this
     # needs several GB of memory.
