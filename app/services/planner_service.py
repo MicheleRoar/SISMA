@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from app.services.flow import normalize_flow, order_playlist
-from app.services.italian import ITALIAN_GENRES, closest_first, parse_share
+from app.services.italian import CLASSIC_YEARS, ITALIAN_GENRES, closest_first, parse_share
 from app.services.presets import PRESETS
 from app.services.recommender import PlaylistRecommender, normalize_artists_field
 
@@ -973,6 +973,7 @@ class PlannerService:
         italian_df: pd.DataFrame,
         *,
         share: float,
+        classic_share: float = 0.0,
         day_isos: List[str],
         k: int,
         max_per_artist: int,
@@ -981,13 +982,17 @@ class PlannerService:
         exclude_by_day: Optional[Dict[str, Set[str]]],
     ) -> Dict[str, List[Dict[str, Any]]]:
         """One track per day at a time, Italian or not, so that every day keeps the
-        share and gets tracks of the same quality. No track is used twice in the slot."""
+        share and gets tracks of the same quality. No track is used twice in the slot.
+
+        classic_share: part of the Italian tracks that must come from CLASSIC_YEARS."""
         italian_ids = set(self.rec.df["track_id"].iloc[self._italian_rows])
         other = pool_df if pool_df is None or pool_df.empty else pool_df[~pool_df["track_id"].isin(italian_ids)]
-        sources = {name: [] if df is None or df.empty else df.to_dict("records") for name, df in (("it", italian_df), ("other", other))}
+        old = italian_df["year"].between(*CLASSIC_YEARS) if classic_share else pd.Series(False, index=italian_df.index)
+        frames = {"classic": italian_df[old], "it": italian_df[~old], "other": other}
+        sources = {name: [] if df is None or df.empty else df.to_dict("records") for name, df in frames.items()}
         excluded = exclude_by_day or {}
         used: Set[str] = set()
-        days = {d: {"tracks": [], "it": 0, "minutes": 0.0, "artists": Counter(), "at": {"it": 0, "other": 0}} for d in day_isos}
+        days = {d: {"tracks": [], "it": 0, "classic": 0, "minutes": 0.0, "artists": Counter(), "at": dict.fromkeys(sources, 0)} for d in day_isos}
 
         def take(day_iso: str, name: str) -> bool:
             day, rows = days[day_iso], sources[name]
@@ -1000,7 +1005,8 @@ class PlannerService:
                 day["artists"][artist] += 1
                 day["tracks"].append(row)
                 day["minutes"] += float(self._minutes.get(tid, TYPICAL_MINUTES))
-                day["it"] += name == "it"
+                day["it"] += name != "other"
+                day["classic"] += name == "classic"
                 day["at"][name] = i + 1
                 return True
             day["at"][name] = len(rows)
@@ -1016,8 +1022,10 @@ class PlannerService:
             for day_iso in waiting:
                 day = days[day_iso]
                 italian_next = day["it"] < share * (len(day["tracks"]) + 1) - 0.5 + 1e-9
-                first, second = ("it", "other") if italian_next else ("other", "it")
-                if is_open(day_iso) and (take(day_iso, first) or take(day_iso, second)) and is_open(day_iso):
+                classic_next = day["classic"] < classic_share * (day["it"] + 1) - 0.5 + 1e-9
+                italian = ["classic", "it"] if classic_next else ["it", "classic"]
+                order = italian + ["other"] if italian_next else ["other"] + italian
+                if is_open(day_iso) and any(take(day_iso, name) for name in order) and is_open(day_iso):
                     still.append(day_iso)
             waiting = still
 
@@ -1163,11 +1171,13 @@ class PlannerService:
         preset = PRESETS.get(str(discovery_payload.get("preset") or discovery_payload.get("preset_name") or "").strip())
         flow = normalize_flow(discovery_payload.get("flow"), preset)
         share = parse_share(discovery_payload.get("italian_share"))
+        classic = parse_share(discovery_payload.get("italian_classic_share"))
         if share:
             playlists_by_day = self._distribute_with_italian_share(
                 master_pool,
                 self._italian_pool(req, exclude_track_ids_global, exclude_by_day),
                 share=share,
+                classic_share=classic,
                 day_isos=day_isos,
                 k=int(k),
                 max_per_artist=int(max_per_artist),
@@ -1190,6 +1200,7 @@ class PlannerService:
             "k": int(k),
             "flow": flow,
             "italian_share": share or None,
+            "italian_classic_share": (share and classic) or None,
             "max_per_artist": int(max_per_artist),
             "cooldown_days": int(cooldown_days),  # kept for compatibility; not active in slot-global mode
             "strict_semantics": bool(req.strict_semantics),

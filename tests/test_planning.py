@@ -127,3 +127,45 @@ def test_planner_reaches_the_italian_share(planner):
         assert features.loc[ids, "tempo"].between(80, 130).all()
         assert planner._minutes.loc[ids].sum() >= 60
         seen |= set(ids)
+
+
+def test_most_italian_tracks_can_be_classics(planner):
+    slot = _plan(planner, "", "19:00", "20:00", weekdays=(1,), discovery={
+        "italian_share": 0.6, "italian_classic_share": 0.7, "tempo_min": 80, "tempo_max": 130, "energy_min": 0.4})
+    year = planner.rec.df.set_index("track_id")["year"]
+    for tracks in slot["playlistsByDay"].values():
+        italian = [t["track_id"] for t in tracks if t["italian"]]
+        old = year.loc[italian].between(1960, 1999).sum()
+        assert abs(old - 0.7 * len(italian)) <= 1
+
+
+def test_foreign_disco_is_not_italian(planner):
+    rows = planner.rec.df.iloc[planner._italian_rows]
+    assert not rows["artists"].astype(str).str.contains("Blue System|Bad Boys Blue|Samantha Fox").any()
+
+
+def test_backup_can_be_restored(tmp_path):
+    import zipfile
+    from scripts.backup_data import backup
+    (tmp_path / "data/archive/extensions/a").mkdir(parents=True)
+    (tmp_path / "data/archive/tracks.csv").write_text("id\n1\n")
+    (tmp_path / "data/archive/extensions/a/meta.json").write_text("{}")
+    (tmp_path / "data/raw").mkdir()
+    (tmp_path / "data/raw/huge").write_text("x")
+    names = zipfile.ZipFile(backup(tmp_path / "out", root=tmp_path)).namelist()
+    assert sorted(names) == ["data/archive/extensions/a/meta.json", "data/archive/tracks.csv"]
+
+
+def test_presets_match_the_calendar():
+    from app.services.calendar import rules_calendar
+    slots = {(s["rule"]["weekdays"][0], s["rule"]["name"]): s["discovery"] for s in rules_calendar()}
+    pairs = {
+        "Warm-up Daytime": "Warm-up", "Lunch Orders (Variety)": "Pranzo · ordini",
+        "Lunch Consumption (Slow Down)": "Pranzo · consumo", "Afternoon Walk-in (Upsell)": "Walk-in",
+        "Aperitivo (High Spend Push)": "Aperitivo", "Dinner Orders (Efficiency)": "Cena 1 · ordini",
+        "Dinner Consumption (Stability)": "Cena 1 · consumo", "Closing / Soft Exit": "Chiusura",
+    }
+    assert set(pairs) == set(PRESETS)
+    for preset, name in pairs.items():
+        for key in ["flow"] + [f"{f}_{m}" for f in ("tempo", "energy", "danceability", "valence") for m in ("min", "max")]:
+            assert PRESETS[preset][key] == slots[1, name][key], (preset, key)
