@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from app.services import cleaning
-from app.services.cleaning import build_decisions, release_year, song_key
+from app.services.cleaning import SongIndex, build_decisions, release_year, song_key
 from app.services.data_store import DataStore
 from app.services.extensions import TRACK_COLUMNS
 from tests.test_extender import sid, track
@@ -101,3 +101,14 @@ def test_store_uses_decisions(data, monkeypatch):
     assert set(df.index) == {sid(k) for k in ("orig", "cover", "rap", "ital", "b1", "b2", "comicsong", "alive")}
     assert (df.year[sid("orig")], df.popularity[sid("orig")]) == (1971, 70)
     assert sid("tale") in store.cleaned_out_ids and sid("nog") not in store.cleaned_out_ids
+
+
+def test_song_index_ignores_the_order_of_the_artists():
+    index = SongIndex()
+    index.add("t1", "One Dance (feat. Wizkid & Kyla)", ["drake", "wizkid"])
+    index.add("t2", "Nocturne", ["chopin", "rubinstein"])
+    assert index.has("other", "One Dance", ["kyla", "wizkid", "drake"])
+    assert index.has("t1", "Any title", ["x"])
+    assert not index.has("other", "One Dance", ["cover band"])
+    assert not index.has("other", "Nocturne", ["pollini", "chopin"], {"chopin"})
+    assert index.has("other", "Nocturne", ["rubinstein", "chopin"], {"chopin"})

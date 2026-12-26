@@ -69,20 +69,24 @@ def candidates(year_from: int, year_to: int, min_popularity: int, italian_min: i
     return tracks, artists
 
 
-def existing_songs(composers: set) -> set:
-    decisions = pd.read_csv(DECISIONS, usecols=["id", "status"])
-    kept = set(decisions.loc[decisions["status"] == "keep", "id"])
+def existing_songs() -> cleaning.SongIndex:
+    decisions = pd.read_csv(DECISIONS, usecols=["id", "use_id", "status"])
+    kept = decisions[decisions["status"] == "keep"].set_index("id")["use_id"]
     base = pd.read_csv(ARCHIVE / "tracks.csv", usecols=["id", "name", "id_artists"])
-    base = base[base["id"].isin(kept)]
+    base = base[base["id"].isin(kept.index)]
+    base["id"] = base["id"].map(kept)
     ext, _, _ = load_active(EXTENSIONS)
     if len(ext):
         base = pd.concat([base, ext[["id", "name", "id_artists"]]])
-    return {cleaning.song_key(n, cleaning._key_artist(parse_list(i), composers))
-            for n, i in zip(base["name"], base["id_artists"])}
+    index = cleaning.SongIndex()
+    for track_id, name, ids in zip(base["id"], base["name"], base["id_artists"]):
+        index.add(track_id, name, parse_list(ids))
+    return index
 
 
 def select(args) -> pd.DataFrame:
     tracks, artists = candidates(args.year_from, args.year_to, args.min_popularity, args.italian_min)
+    tracks = tracks.reset_index(drop=True)
     print(f"{len(tracks):,} candidati nel catalogo", flush=True)
     decisions = cleaning.build_decisions(tracks.assign(artists=""), artists, CATALOG)
     composers = {a for a, g in zip(artists["id"], artists["genres"].map(parse_list))
@@ -91,10 +95,19 @@ def select(args) -> pd.DataFrame:
     base_artists = base_artists[base_artists["genres"] != "[]"]
     composers |= {a for a, g in zip(base_artists["id"], base_artists["genres"].map(parse_list))
                   if any(cleaning.CLASSICAL_GENRES.search(x.lower()) for x in g)}
-    songs = pd.Series([cleaning.song_key(n, cleaning._key_artist(parse_list(i), composers))
-                       for n, i in zip(tracks["name"], tracks["id_artists"])], index=decisions.index)
-    present = songs.isin(existing_songs(composers))
+    index = existing_songs()
+    present = pd.Series([index.has(u, n, parse_list(i), composers) for u, n, i in
+                         zip(decisions["use_id"], tracks["name"], tracks["id_artists"])], index=decisions.index)
     decisions.loc[present & (decisions["status"] == "keep"), "status"] = "present"
+    # The same song can also appear twice among the new ones, with its artists in another order.
+    keep = decisions[decisions["status"] == "keep"].sort_values("popularity", ascending=False)
+    fresh = cleaning.SongIndex()
+    for row, use_id, name, ids in zip(keep.index, keep["use_id"], tracks.loc[keep.index, "name"], tracks.loc[keep.index, "id_artists"]):
+        ids = parse_list(ids)
+        if fresh.has(use_id, name, ids, composers):
+            decisions.loc[row, "status"] = "duplicate"
+        else:
+            fresh.add(use_id, name, ids)
     return decisions
 
 

@@ -73,6 +73,29 @@ def song_key(name: str, artist: str) -> str:
     return f"{title}#{parts}|{artist}"
 
 
+class SongIndex:
+    """Songs already present, found by title and by any artist in common.
+
+    The catalog lists the artists of a song in no particular order, so the first one is not enough.
+    """
+
+    def __init__(self) -> None:
+        self._ids: set = set()
+        self._artists: Dict[str, List[set]] = {}
+
+    def add(self, track_id: str, name: str, artist_ids: List[str]) -> None:
+        self._ids.add(track_id)
+        self._artists.setdefault(song_key(name, ""), []).append(set(artist_ids))
+
+    def has(self, track_id: str, name: str, artist_ids: List[str], composers: set = frozenset()) -> bool:
+        if track_id in self._ids:
+            return True
+        wanted = set(artist_ids)
+        if wanted & composers:  # classical: other performers are another recording
+            return wanted in self._artists.get(song_key(name, ""), [])
+        return any(wanted & a for a in self._artists.get(song_key(name, ""), []))
+
+
 def _key_artist(ids: List[str], composers: set) -> str:
     if not ids:
         return ""
