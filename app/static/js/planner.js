@@ -1,96 +1,36 @@
+// app/static/js/planner.js
+// The week as a seismograph: one trace per day, one bar per track.
 (() => {
-  // ============================================================
-  // SISMA Planner — Beta
-  // - grid with fused blocks overlay (contiguous runs merged)
-  // - translucent slot colors
-  // - scroll-synced header
-  // - export timetable JSON + Spotify stub
-  // Endpoint: POST /planner/api/generate_batch
-  // ============================================================
-
-  const START_DAY = "10:00";
-  const END_DAY   = "24:00";
-  const STEP_MIN  = 30;
-  const COLS = 28; // 4 weeks visible (must match the "Weeks" dropdown cap and planner.css grid sizing)
+  const START_DAY = "06:00";
+  const END_DAY = "24:00";
+  const STEP_MIN = 30;
+  const COLS = 28; // the 4 weeks a plan can cover
   const LS_PLAN_KEY = "sisma_planner_plan_v1";
+  const LS_METRIC_KEY = "sisma_planner_metric";
 
   const DEFAULT_K = 50;
   const DEFAULT_MAX_PER_ARTIST = 2;
   const DEFAULT_COOLDOWN_DAYS = 2;
+  const SLOT_PLAYLIST_SORT_DEFAULT = "rise"; // rise | fall | arc | random
+  const TYPICAL_SECONDS = 222; // tracks of plans saved before their length was stored
 
-  const WEEKDAY_IT = ["Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab"];
+  const FLOW_TITLES = { rise: "Il ritmo sale", fall: "Il ritmo scende", arc: "Il ritmo sale, poi riposa", random: "Ordine casuale" };
 
-  // DOM
-  const daysHead = document.getElementById("daysHead");
-  const timeCol  = document.getElementById("timeCol");
-  const daysGrid = document.getElementById("daysGrid");
-  const gridScroll = document.getElementById("gridScroll");
+  const $ = (id) => document.getElementById(id);
 
-  const slotInfo = document.getElementById("slotInfo");
-  const slotPeriod = document.getElementById("slotPeriod");
-  const slotTimeInfo = document.getElementById("slotTime");
-  const slotPlaylistList = document.getElementById("slotPlaylistList");
-  const slotList = document.getElementById("slotList");
-  const summaryStats = document.getElementById("summaryStats");
-
-  const slotColorEdit = document.getElementById("slotColorEdit");
-
-  const slotTracks = document.getElementById("slotTracks");
-  const slotEnergy = document.getElementById("slotEnergy");
-  const slotMood   = document.getElementById("slotMood");
-  const slotDance  = document.getElementById("slotDance");
-  const slotBpm    = document.getElementById("slotBpm");
-  
-  const btnSortSlotPlaylist = document.getElementById("btnSortSlotPlaylist");
-  const slotSortIndicator = document.getElementById("slotSortIndicator");
-
-  const btnLoadPlan = document.getElementById("btnLoadPlan");
-  const fileLoadPlan = document.getElementById("fileLoadPlan");
-  const btnClearPlan  = document.getElementById("btnClearPlan");
-  const btnPrevWindow = document.getElementById("btnPrevWindow");
-  const btnNextWindow = document.getElementById("btnNextWindow");
-  const windowLabel   = document.getElementById("windowLabel");
-
-  const candidatePoolPanel = document.getElementById("candidatePoolPanel");
-  const candidatePoolTitle = document.getElementById("candidatePoolTitle");
-
-  const candidateSearch = document.getElementById("candidateSearch");
-  const candidateSort = document.getElementById("candidateSort");
-  const candidateBpmMin = document.getElementById("candidateBpmMin");
-  const candidateBpmMax = document.getElementById("candidateBpmMax");
-  const candidateEnergyMin = document.getElementById("candidateEnergyMin");
-  const candidateEnergyMax = document.getElementById("candidateEnergyMax");
-  const candidateMoodMin = document.getElementById("candidateMoodMin");
-  const candidateMoodMax = document.getElementById("candidateMoodMax");
-  const candidateDanceMin = document.getElementById("candidateDanceMin");
-  const candidateDanceMax = document.getElementById("candidateDanceMax");
-
-  const candidateResultsBody = document.getElementById("candidateResultsBody");
-  const candidateResultsCount = document.getElementById("candidateResultsCount");
-
-  const btnResetCandidateFilters = document.getElementById("btnResetCandidateFilters");
-  const btnHideUsedTracks = document.getElementById("btnHideUsedTracks");
-
-  const btnDownloadTimetable = document.getElementById("btnDownloadTimetable");
-  const btnExportPlanning = document.getElementById("btnExportPlanning");
-
-  const debugBox = document.getElementById("debugBox");
-
-  // State
+  // ---------------- State ----------------
   let rows = 0;
-  let startDate = null; // Monday of current window
+  let startDate = null; // Monday of the first week
   let gridState = [];   // [rows][COLS] -> slotId|null
   let slots = {};       // slotId -> slot
   let selected = { slotId: null, dayISO: null };
-  const SLOT_PLAYLIST_SORT_DEFAULT = "rise"; // rise | fall | arc | random
-  window.isSlotEditMode = false;
+  let trackId = null;   // selected track of the selected slot
+  let week = 0;         // week on screen
+  let overview = false; // all 4 weeks
+  let metric = "energy"; // height of the wave
+  let dragged = null;   // { slotId, col, grab }
   let candidateRows = [];
-  let hideUsedCandidates = false;
-  let draggedSlotRef = null;
-
-  // layers
-  let cellsLayer = null;  // .p-cells
-  let blocksLayer = null; // .p-blocks
+  let candidateMode = null; // null | "add" | "replace"
 
   // ---------------- Utils ----------------
   const pad2 = (n) => String(n).padStart(2, "0");
@@ -99,19 +39,23 @@
     const [hh, mm] = String(t).split(":").map(x => parseInt(x, 10));
     return hh * 60 + mm;
   }
+
   function minToTime(m) {
     const hh = Math.floor(m / 60);
     const mm = m % 60;
     return `${pad2(hh)}:${pad2(mm)}`;
   }
+
   function clampToStep(mins) {
     return Math.round(mins / STEP_MIN) * STEP_MIN;
   }
+
   function todayStart() {
     const d = new Date();
     d.setHours(0,0,0,0);
     return d;
   }
+
   function getStartOfWeekMonday(d) {
     const x = new Date(d);
     x.setHours(0,0,0,0);
@@ -120,6 +64,7 @@
     x.setDate(x.getDate() + diff);
     return x;
   }
+
   function fmtLocalISODate(d) {
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   }
@@ -130,165 +75,8 @@
     return fmtLocalISODate(d);
   }
 
-  function getWeekdayFromCol(c) {
-    const d = new Date(startDate);
-    d.setDate(startDate.getDate() + c);
-    return d.getDay();
-  }
-
   function getSlotTimeKey(slot) {
     return `${slot.start || ""}-${slot.end || ""}`;
-  }
-
-  function getCellStartTimeFromRow(r) {
-    return minToTime(timeToMin(START_DAY) + r * STEP_MIN);
-  }
-
-  function getSlotRowSpan(slot) {
-    if (!slot) return 1;
-    const a = timeToMin(slot.start);
-    const b = timeToMin(slot.end);
-    return Math.max(1, Math.round((b - a) / STEP_MIN));
-  }
-
-  function clearCellDropHints() {
-    if (!cellsLayer) return;
-    cellsLayer
-      .querySelectorAll(".cell-drop-allowed, .cell-drop-denied")
-      .forEach(cell => {
-        cell.classList.remove("cell-drop-allowed", "cell-drop-denied");
-      });
-  }
-
-  function markCellDropRange(startRow, col, rowSpan, className) {
-    if (!cellsLayer) return;
-
-    for (let rr = startRow; rr < startRow + rowSpan; rr++) {
-      const cell = cellsLayer.querySelector(
-        `.p-cell[data-r="${rr}"][data-c="${col}"]`
-      );
-
-      if (cell) cell.classList.add(className);
-    }
-  }  
-
-  function cleanSlotDayOverrides(slot) {
-    if (!slot) return;
-
-    slot.extraDays = Array.isArray(slot.extraDays) ? slot.extraDays : [];
-    slot.hiddenDays = Array.isArray(slot.hiddenDays) ? slot.hiddenDays : [];
-
-    slot.extraDays = uniq(slot.extraDays).filter(day => !slot.hiddenDays.includes(day));
-    slot.hiddenDays = uniq(slot.hiddenDays).filter(day => !slot.extraDays.includes(day));
-  }
-
-  function moveOrSwapSlotOccurrence(fromSlotId, fromCol, toCol, toSlotId = null) {
-    if (!fromSlotId || !slots[fromSlotId]) return false;
-
-    const fromSlot = slots[fromSlotId];
-    const fromDayISO = computeDayISO(fromCol);
-    const toDayISO = computeDayISO(toCol);
-
-    if (fromDayISO === toDayISO && fromSlotId === toSlotId) return false;
-
-    if (!fromSlot.playlistsByDay) fromSlot.playlistsByDay = {};
-
-    const fromPlaylist = fromSlot.playlistsByDay[fromDayISO] || [];
-
-    if (toSlotId && slots[toSlotId]) {
-      const targetSlot = slots[toSlotId];
-
-      if (getSlotTimeKey(targetSlot) !== getSlotTimeKey(fromSlot)) {
-        return false;
-      }
-
-      if (!targetSlot.playlistsByDay) targetSlot.playlistsByDay = {};
-
-      const targetPlaylist = targetSlot.playlistsByDay[toDayISO] || [];
-
-      fromSlot.playlistsByDay[fromDayISO] = targetPlaylist;
-      targetSlot.playlistsByDay[toDayISO] = fromPlaylist;
-
-      cleanSlotDayOverrides(fromSlot);
-      cleanSlotDayOverrides(targetSlot);
-
-      slots[fromSlotId] = fromSlot;
-      slots[toSlotId] = targetSlot;
-    } else {
-      fromSlot.playlistsByDay[toDayISO] = fromPlaylist;
-      fromSlot.playlistsByDay[fromDayISO] = [];
-
-
-      if (!Array.isArray(fromSlot.extraDays)) fromSlot.extraDays = [];
-      if (!Array.isArray(fromSlot.hiddenDays)) fromSlot.hiddenDays = [];
-
-      fromSlot.extraDays = fromSlot.extraDays.filter(day => day !== fromDayISO);
-      fromSlot.hiddenDays = fromSlot.hiddenDays.filter(day => day !== toDayISO);
-
-      if (!fromSlot.extraDays.includes(toDayISO)) {
-        fromSlot.extraDays.push(toDayISO);
-      }
-
-      if (!fromSlot.hiddenDays.includes(fromDayISO)) {
-        fromSlot.hiddenDays.push(fromDayISO);
-      }
-
-      cleanSlotDayOverrides(fromSlot);
-
-
-
-      slots[fromSlotId] = fromSlot;
-    }
-
-    selected = {
-      slotId: toSlotId || fromSlotId,
-      dayISO: toDayISO
-    };
-
-    save();
-    rebuildEverything();
-
-    const selectedSlot = slots[selected.slotId];
-    if (selectedSlot) {
-      applySelectedSlotToEditor(selectedSlot, selected.dayISO);
-      renderSelectedSlotPlaylist();
-    }
-
-    return true;
-  }
-
-  // Moves a slot to a different time band: changes start/end for the whole
-  // slot (all its day/week occurrences keep their day, just at a new time).
-  function changeSlotTimeForSlot(slotId, newStart, newEnd) {
-    const slot = slots[slotId];
-    if (!slot) return false;
-    if (slot.start === newStart && slot.end === newEnd) return false;
-
-    const candidate = { ...slot, start: newStart, end: newEnd };
-    const conflictIds = findConflictingSlotIds(candidate, slotId);
-
-    if (conflictIds.length) {
-      const ok = confirmOverwriteConflicts(conflictIds);
-      if (!ok) return false;
-      conflictIds.forEach((id) => { delete slots[id]; });
-    }
-
-    slot.start = newStart;
-    slot.end = newEnd;
-    slots[slotId] = slot;
-
-    save();
-    rebuildEverything();
-
-    selected = { slotId, dayISO: selected.dayISO };
-
-    const selectedSlot = slots[selected.slotId];
-    if (selectedSlot) {
-      applySelectedSlotToEditor(selectedSlot, selected.dayISO);
-      renderSelectedSlotPlaylist();
-    }
-
-    return true;
   }
 
   // deterministic seed from string (fast hash)
@@ -306,7 +94,54 @@
     return s.trim() ? s.trim() : fallback;
   }
 
+  function escapeHtml(s) {
+    return String(s || "")
+      .replaceAll("&","&amp;")
+      .replaceAll("<","&lt;")
+      .replaceAll(">","&gt;")
+      .replaceAll('"',"&quot;")
+      .replaceAll("'","&#039;");
+  }
 
+  function uniq(arr) {
+    const out = [];
+    const seen = new Set();
+    (arr || []).forEach(v => {
+      const k = String(v);
+      if (!k || seen.has(k)) return;
+      seen.add(k);
+      out.push(v);
+    });
+    return out;
+  }
+
+  function normalizeWeekdays(wd) {
+    const out = [];
+    (wd || []).forEach(x => {
+      const n = Number(x);
+      if (Number.isFinite(n) && n >= 0 && n <= 6) out.push(n);
+    });
+    const u = uniq(out);
+    return u.length ? u : [1,2,3,4,5];
+  }
+
+  function el(tag, className = "", text = null) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  const number = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+  const percent = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+  const seconds = (t) => number(t.seconds) || TYPICAL_SECONDS;
+  const dayDate = (c) => new Date(`${computeDayISO(c)}T00:00:00`);
+  const dateLabel = (d, options) => d.toLocaleDateString("it-IT", options);
+  const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const clock = (minutes) => minToTime(Math.floor(minutes) % (24 * 60));
+  const colorOf = (slot) => (/^#[0-9a-f]{6}$/i.test(slot?.color || "") ? slot.color : "#FFD403");
+
+  // ---------------- Plan ----------------
   function ensureTrackEnabledFlags(slot, dayISO) {
     if (!slot || !dayISO) return [];
     if (!slot.playlistsByDay) slot.playlistsByDay = {};
@@ -357,64 +192,6 @@
     byDay[dayISO] = normalizePlaylistSortMode(mode);
   }
 
-  function getNextPlaylistSortMode(mode) {
-    const current = normalizePlaylistSortMode(mode);
-
-    const modes = ["rise", "fall", "arc", "random"];
-    return modes[(modes.indexOf(current) + 1) % modes.length];
-  }
-
-  function getSelectedPlaylistSortMode() {
-    const slotId = selected?.slotId || null;
-    const dayISO = selected?.dayISO || null;
-
-    if (!slotId || !dayISO || !slots[slotId]) {
-      return SLOT_PLAYLIST_SORT_DEFAULT;
-    }
-
-    return getPlaylistSortMode(slots[slotId], dayISO);
-  }
-
-
-  function uniq(arr) {
-    const out = [];
-    const seen = new Set();
-    (arr || []).forEach(v => {
-      const k = String(v);
-      if (!k || seen.has(k)) return;
-      seen.add(k);
-      out.push(v);
-    });
-    return out;
-  }
-
-  function normalizeWeekdays(wd) {
-    const out = [];
-    (wd || []).forEach(x => {
-      const n = Number(x);
-      if (Number.isFinite(n) && n >= 0 && n <= 6) out.push(n);
-    });
-    const u = uniq(out);
-    return u.length ? u : [1,2,3,4,5];
-  }
-
-  function hexToRgb(hex) {
-    const s = String(hex || "").trim();
-    const m = s.match(/^#?([0-9a-f]{6})$/i);
-    if (!m) return { r: 255, g: 212, b: 3 };
-    const n = parseInt(m[1], 16);
-    return { r: (n>>16)&255, g: (n>>8)&255, b: n&255 };
-  }
-
-  function setDebug(obj) {
-    if (!debugBox) return;
-    try {
-      debugBox.textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
-    } catch {
-      debugBox.textContent = String(obj);
-    }
-  }
-
   function save() {
     try {
       const payload = {
@@ -461,26 +238,6 @@
     }
   }
 
-  function clearAll() {
-    slots = {};
-    selected = { slotId: null, dayISO: null };
-    localStorage.removeItem(LS_PLAN_KEY);
-    rebuildEverything();
-    renderSidebarEmpty("Piano svuotato.");
-    setDebug("—");
-  }
-
-
-
-
-  // ---------------- Draft (Discovery -> Planner) ----------------
-  // sessionStorage.setItem("sisma_planner_draft", JSON.stringify({
-  //   slot: { name, color, start, end, weekdays:[1..5] },
-  //   discovery: { ...payload... },
-  //   generation: { k, max_per_artist, cooldown_days }
-  // }))
-
-
   function buildSlotId(slot, discovery) {
     const core = {
       name: safeText(slot?.name, "Slot"),
@@ -493,7 +250,6 @@
     return `slot_${h}`;
   }
 
-  // ---------------- Grid setup ----------------
   function ensureGridSize() {
     const start = timeToMin(START_DAY);
     const end   = timeToMin(END_DAY);
@@ -502,134 +258,14 @@
     gridState = Array.from({ length: rows }, () => Array.from({ length: COLS }, () => null));
   }
 
-  function buildHeads() {
-    if (!daysHead) return;
-    daysHead.innerHTML = "";
-    for (let c = 0; c < COLS; c++) {
-      const d = new Date(startDate);
-      d.setDate(startDate.getDate() + c);
-      const el = document.createElement("div");
-      el.className = "cal-day-head";
-      el.textContent = `${WEEKDAY_IT[d.getDay()]} ${pad2(d.getDate())}/${pad2(d.getMonth()+1)}`;
-      if (fmtLocalISODate(d) === fmtLocalISODate(todayStart())) el.classList.add("is-today");
-      daysHead.appendChild(el);
-    }
-  }
-
-  function buildTimeColumn() {
-    if (!timeCol) return;
-    timeCol.innerHTML = "";
-    const start = timeToMin(START_DAY);
-    const end   = timeToMin(END_DAY);
-    for (let m = start; m < end; m += 60) {
-      const row = document.createElement("div");
-      row.className = "cal-time-row";
-      row.textContent = minToTime(m);
-      timeCol.appendChild(row);
-    }
-  }
-
-  function buildGridDOM() {
-    if (!daysGrid) return;
-
-    daysGrid.innerHTML = "";
-
-    // base cells
-    cellsLayer = document.createElement("div");
-    cellsLayer.className = "p-cells";
-
-    // overlay blocks
-    blocksLayer = document.createElement("div");
-    blocksLayer.className = "p-blocks";
-
-    // create cells
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < COLS; c++) {
-        const cell = document.createElement("div");
-
-        cell.className = "p-cell";
-        cell.dataset.r = String(r);
-        cell.dataset.c = String(c);
-
-        cell.addEventListener("click", onCellClick);
-
-        cell.addEventListener("dragover", (e) => {
-          if (!draggedSlotRef) return;
-
-          clearCellDropHints();
-
-          const targetSlotId = gridState?.[r]?.[c] || null;
-          if (targetSlotId) return;
-
-          const draggedSlot = slots[draggedSlotRef.slotId];
-          if (!draggedSlot) return;
-
-          const cellStart = getCellStartTimeFromRow(r);
-          const sameColumn = (c === draggedSlotRef.col);
-          const sameStart = (cellStart === draggedSlot.start);
-
-          // Same column, different time band -> retime the whole slot.
-          // Same start time, different column -> swap day occurrence (existing).
-          if (sameColumn || sameStart) {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = "move";
-            markCellDropRange(r, c, getSlotRowSpan(draggedSlot), "cell-drop-allowed");
-          } else {
-            markCellDropRange(r, c, getSlotRowSpan(draggedSlot), "cell-drop-denied");
-          }
-
-        });
-
-        cell.addEventListener("dragleave", () => {
-          clearCellDropHints();
-        });
-
-        cell.addEventListener("drop", (e) => {
-          e.preventDefault();
-
-          clearCellDropHints();
-
-          if (!draggedSlotRef) return;
-
-          const targetSlotId = gridState?.[r]?.[c] || null;
-          if (targetSlotId) return;
-
-          const draggedSlot = slots[draggedSlotRef.slotId];
-          if (!draggedSlot) return;
-
-          const cellStart = getCellStartTimeFromRow(r);
-          const sameColumn = (c === draggedSlotRef.col);
-          const sameStart = (cellStart === draggedSlot.start);
-
-          if (sameColumn && !sameStart) {
-            // Dragged vertically within the same day: change the slot's
-            // start/end (all its occurrences move to the new time band).
-            const durationMin = timeToMin(draggedSlot.end) - timeToMin(draggedSlot.start);
-            const newStartMin = timeToMin(cellStart);
-            const newEndMin = newStartMin + durationMin;
-            if (newEndMin > timeToMin(END_DAY)) return;
-
-            changeSlotTimeForSlot(draggedSlotRef.slotId, cellStart, minToTime(newEndMin));
-            return;
-          }
-
-          if (sameStart) {
-            moveOrSwapSlotOccurrence(
-              draggedSlotRef.slotId,
-              draggedSlotRef.col,
-              c,
-              null
-            );
-          }
-        });
-
-        cellsLayer.appendChild(cell);
-
-      }
-    }
-
-    daysGrid.appendChild(cellsLayer);
-    daysGrid.appendChild(blocksLayer);
+  // A single day can be added or taken away by dragging, whatever the weekdays of the slot.
+  // Same rule as buildPlannerOccurrences in spotify.js.
+  function isSlotOnDay(slot, c) {
+    const dayISO = computeDayISO(c);
+    if ((slot.hiddenDays || []).includes(dayISO)) return false;
+    if ((slot.extraDays || []).includes(dayISO)) return true;
+    if (Math.floor(c / 7) + 1 > Math.max(1, Number(slot.weeks) || 1)) return false;
+    return normalizeWeekdays(slot.weekdays).includes(new Date(`${dayISO}T00:00:00`).getDay());
   }
 
   function computeCoverageCellsForSlot(slot) {
@@ -642,24 +278,8 @@
     const r0 = Math.floor((a - startMin) / STEP_MIN);
     const r1 = Math.ceil((b - startMin) / STEP_MIN) - 1;
 
-    const weekdays = new Set(normalizeWeekdays(slot.weekdays || [1,2,3,4,5]));
-    const weeks = Math.max(1, Number(slot.weeks) || 1);
-
     for (let c = 0; c < COLS; c++) {
-      const weekIndex = Math.floor(c / 7) + 1;
-      if (weekIndex > weeks) continue;
-
-      const d = new Date(startDate);
-      d.setDate(startDate.getDate() + c);
-
-      const dayISO = computeDayISO(c);
-      const extraDays = new Set(slot.extraDays || []);
-      const hiddenDays = new Set(slot.hiddenDays || []);
-
-      if (hiddenDays.has(dayISO)) continue;
-
-      if (!weekdays.has(d.getDay()) && !extraDays.has(dayISO)) continue;
-
+      if (!isSlotOnDay(slot, c)) continue;
       for (let r = r0; r <= r1; r++) {
         if (r < 0 || r >= rows) continue;
         out.push([r, c]);
@@ -670,316 +290,20 @@
   }
 
   function rebuildGridStateFromSlots() {
-    gridState = Array.from({ length: rows }, () => Array.from({ length: COLS }, () => null));
-    const ids = Object.keys(slots);
-
-    for (const id of ids) {
-      const slot = slots[id];
-      if (!slot) continue;
-      const cells = computeCoverageCellsForSlot(slot);
-      for (const [r,c] of cells) {
-        gridState[r][c] = id;
-      }
-    }
-  }
-
-  // IMPORTANT: fused rendering using overlay blocks
-  function renderBlocksOverlay() {
-    if (!blocksLayer) return;
-    blocksLayer.innerHTML = "";
-
-    const dayW = cssVarPx("--day-col-w", 112);
-    const rowH = cssVarPx("--row-h", 26);
-
-    for (let c = 0; c < COLS; c++) {
-      let r = 0;
-      while (r < rows) {
-        const slotId = gridState?.[r]?.[c] || null;
-        if (!slotId) { r++; continue; }
-
-        // scan contiguous run
-        let r2 = r;
-        while (r2 + 1 < rows && (gridState?.[r2 + 1]?.[c] || null) === slotId) {
-          r2++;
-        }
-
-        const slot = slots[slotId];
-        const rgb = hexToRgb(slot?.color);
-
-        const block = document.createElement("div");
-        block.className = "p-block";
-
-
-        const dayISO = computeDayISO(c);
-
-        block.draggable = true;
-        block.dataset.slotId = slotId;
-        block.dataset.col = String(c);
-        block.dataset.timeKey = getSlotTimeKey(slot);
-
-        block.addEventListener("dragstart", (e) => {
-          draggedSlotRef = {
-            slotId,
-            col: c,
-            timeKey: getSlotTimeKey(slot)
-          };
-
-          e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", JSON.stringify(draggedSlotRef));
-
-          block.classList.add("slot-dragging");
-        });
-
-        block.addEventListener("dragend", () => {
-          draggedSlotRef = null;
-          block.classList.remove("slot-dragging");
-        });
-
-        block.addEventListener("dragover", (e) => {
-          if (!draggedSlotRef) return;
-
-          if (draggedSlotRef.timeKey === getSlotTimeKey(slot)) {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = "move";
-            block.classList.add("slot-drop-allowed");
-          } else {
-            block.classList.add("slot-drop-denied");
-          }
-        });
-
-        block.addEventListener("dragleave", () => {
-          block.classList.remove("slot-drop-allowed", "slot-drop-denied");
-        });
-
-        block.addEventListener("drop", (e) => {
-          e.preventDefault();
-
-          block.classList.remove("slot-drop-allowed", "slot-drop-denied");
-
-          if (!draggedSlotRef) return;
-
-          moveOrSwapSlotOccurrence(
-            draggedSlotRef.slotId,
-            draggedSlotRef.col,
-            c,
-            slotId
-          );
-        });
-
-        block.addEventListener("click", (e) => {
-          e.stopPropagation();
-
-          selected = { slotId, dayISO };
-
-          repaintAll();
-
-          if (slotPeriod) slotPeriod.textContent = safeText(slot.name, "—");
-          if (slotTimeInfo) slotTimeInfo.textContent = `${slot.start}–${slot.end}`;
-
-          ensureTrackEnabledFlags(slot, dayISO);
-          applySelectedSlotToEditor(slot, dayISO);
-          renderSelectedSlotPlaylist();
-
-          if (window.isSlotEditMode) {
-            loadCandidatesForSelectedSlot();
-          }
-        });
-
-
-        const left = c * dayW + 6; // inner padding so gridlines remain visible
-        const top  = r * rowH + 2;
-        const height = (r2 - r + 1) * rowH - 4;
-        const width  = dayW - 12;
-
-        block.style.left = `${left}px`;
-        block.style.top = `${top}px`;
-        block.style.height = `${Math.max(8, height)}px`;
-        block.style.width = `${Math.max(20, width)}px`;
-
-        // translucent color
-        const alpha = getCssNumber("--slot-alpha", 0.18);
-        block.style.background = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
-        block.style.setProperty("--block-color", `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`);
-        // Presentation only: retain the same slot IDs, dates and drag handlers.
-        const label = document.createElement("span");
-        label.className = "block-label";
-        label.textContent = safeText(slot.name, "Fascia");
-        const time = document.createElement("span");
-        time.className = "block-time";
-        time.textContent = `${slot.start}–${slot.end}`;
-        block.append(label, time);
-        block.classList.toggle("is-compact", height < 46);
-        block.title = `${label.textContent} · ${dayISO} · ${time.textContent}`;
-        block.tabIndex = 0;
-        block.setAttribute("role", "button");
-        block.setAttribute("aria-label", block.title);
-        block.addEventListener("keydown", (event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            block.click();
-            blocksLayer.querySelector(`.p-block[data-col="${c}"].is-selected`)?.focus();
-          }
-        });
-
-        // selected highlight (by day + slot)
-        if (selected.slotId === slotId && selected.dayISO) {
-          if (dayISO === selected.dayISO) block.classList.add("is-selected");
-        }
-
-        blocksLayer.appendChild(block);
-
-        r = r2 + 1;
-      }
-    }
-  }
-
-  function cssVarPx(name, fallback) {
-    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    const n = Number(String(v).replace("px",""));
-    return Number.isFinite(n) ? n : fallback;
-  }
-
-  function getCssNumber(name, fallback) {
-    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    const n = Number(v);
-    return Number.isFinite(n) ? n : fallback;
-  }
-
-  function repaintAll() {
-    // cells don't carry color anymore: overlay blocks do.
-    renderBlocksOverlay();
-  }
-
-  function rebuildEverything() {
-    if (!startDate) startDate = getStartOfWeekMonday(todayStart());
     ensureGridSize();
-    buildHeads();
-    buildTimeColumn();
-    buildGridDOM();
-    rebuildGridStateFromSlots();
-    repaintAll();
-    renderSidebarSlots();
-    renderSummary();
-    updateWindowLabel();
-    renderCalendarEmpty();
-    updateViewDateLabel();
-  }
-
-  // ---------------- Sidebar rendering ----------------
-  function updateWindowLabel() {
-    if (!windowLabel) return;
-    const a = fmtLocalISODate(startDate);
-    const b = new Date(startDate);
-    b.setDate(b.getDate() + (COLS - 1));
-    const bb = fmtLocalISODate(b);
-    windowLabel.textContent = `${a} → ${bb}`;
-  }
-
-  function renderSummary() {
-    if (!summaryStats) return;
-    const ids = Object.keys(slots);
-    const slotCount = ids.length;
-
-    let occurrences = 0;
-    for (const id of ids) {
-      const s = slots[id];
-      if (!s) continue;
-      occurrences += occurrencesInViewForSlot(s).length;
-    }
-
-    summaryStats.innerHTML = `
-      <div><span>Slots</span><span>${slotCount}</span></div>
-      <div><span>Occorrenze</span><span>${occurrences}</span></div>
-      <div><span>Window</span><span>${COLS} giorni</span></div>
-    `;
-  }
-
-  function renderSidebarSlots() {
-    if (!slotList) return;
-
-    const ids = Object.keys(slots);
-    if (!ids.length) {
-      slotList.innerHTML = `<div class="hint">Nessuno slot. Aggiungilo dal Discovery.</div>`;
-      return;
-    }
-
-    slotList.innerHTML = ids.map(id => {
-      const s = slots[id];
-      const meta = `${s.start}–${s.end}`;
-      return `
-        <div class="slot-pill" data-slot="${id}">
-          <div class="left">
-            <span class="dotc" style="background:${s.color}"></span>
-            <div>
-              <div class="name">${escapeHtml(s.name)}</div>
-              <div class="meta">${meta}</div>
-            </div>
-          </div>
-          <div class="meta">#</div>
-        </div>
-      `;
-    }).join("");
-
-    slotList.querySelectorAll(".slot-pill").forEach(el => {
-      el.addEventListener("click", () => {
-        const id = el.dataset.slot;
-        if (!id || !slots[id]) return;
-        selected.slotId = id;
-        selected.dayISO = null;
-        applySelectedSlotToEditor(slots[id], null);
-        if (slotPeriod) slotPeriod.textContent = safeText(slots[id].name, "—");
-        if (slotTimeInfo) slotTimeInfo.textContent = `${slots[id].start}–${slots[id].end}`;
-        repaintAll();
-      });
-    });
-  }
-
-  function renderSidebarEmpty(msg) {
-    if (slotPeriod) slotPeriod.textContent = "—";
-    if (slotTimeInfo) slotTimeInfo.textContent = msg || "—";
-    if (slotPlaylistList) slotPlaylistList.innerHTML = `<div class="hint">Seleziona una fascia per vedere i brani.</div>`;
-    [slotTracks, slotEnergy, slotMood, slotDance, slotBpm, document.getElementById("slotDuration")].forEach(el => { if (el) el.textContent = "—"; });
-    if (slotGenres) slotGenres.innerHTML = `<li class="hint">—</li>`;
-  }
-
-  function applySelectedSlotToEditor(slot, dayISO = null) {
-    try {
-      if (slotColorEdit) slotColorEdit.value = slot.color || "#FFD403";
-    } catch {}
-
-    const duration = document.getElementById("slotDuration");
-    if (duration) {
-      const minutes = timeToMin(slot.end) - timeToMin(slot.start);
-      duration.textContent = `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
-    }
-    const playlist = dayISO ? getEnabledPlaylist(slot, dayISO) : [];
-    const stats = computePlaylistStats(playlist);
-
-    if (slotTracks) {
-      const italian = playlist.filter((t) => t.italian).length;
-      slotTracks.textContent = String(stats.tracks ?? "—") + (italian ? ` · ${italian} ital.` : "");
-    }
-    if (slotEnergy) slotEnergy.textContent = stats.energy != null ? stats.energy.toFixed(2) : "—";
-    if (slotMood)   slotMood.textContent   = stats.mood != null ? stats.mood.toFixed(2) : "—";
-    if (slotDance)  slotDance.textContent  = stats.danceability != null ? stats.danceability.toFixed(2) : "—";
-    if (slotBpm)    slotBpm.textContent    = stats.bpm != null ? String(Math.round(stats.bpm)) : "—";
-
-    if (slotGenres) {
-      if (stats.topGenres.length) {
-        slotGenres.innerHTML = stats.topGenres.map(g => `<li>${escapeHtml(g)}</li>`).join("");
-      } else {
-        slotGenres.innerHTML = `<li class="hint">—</li>`;
-      }
+    for (const [id, slot] of Object.entries(slots)) {
+      if (slot) for (const [r, c] of computeCoverageCellsForSlot(slot)) gridState[r][c] = id;
     }
   }
 
-  function escapeHtml(s) {
-    return String(s || "")
-      .replaceAll("&","&amp;")
-      .replaceAll("<","&lt;")
-      .replaceAll(">","&gt;")
-      .replaceAll('"',"&quot;")
-      .replaceAll("'","&#039;");
+  function cleanSlotDayOverrides(slot) {
+    if (!slot) return;
+
+    slot.extraDays = Array.isArray(slot.extraDays) ? slot.extraDays : [];
+    slot.hiddenDays = Array.isArray(slot.hiddenDays) ? slot.hiddenDays : [];
+
+    slot.extraDays = uniq(slot.extraDays).filter(day => !slot.hiddenDays.includes(day));
+    slot.hiddenDays = uniq(slot.hiddenDays).filter(day => !slot.extraDays.includes(day));
   }
 
   function computePlaylistStats(playlist) {
@@ -998,7 +322,7 @@
     const avg = (arr) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
 
     const bpms = items
-      .map(x => Number(x.bpm))
+      .map(x => (x.bpm == null || x.bpm === "" ? NaN : Number(x.bpm)))
       .filter(Number.isFinite);
 
     const energies = items
@@ -1045,13 +369,6 @@
     };
   }
 
-  function getTrackIdsForSelectedDay(slot, dayISO) {
-    const playlist = ensureTrackEnabledFlags(slot, dayISO);
-    return playlist
-      .map(t => safeText(t.track_id, ""))
-      .filter(Boolean);
-  }
-
   function getAllUsedTrackIds() {
     const used = new Set();
 
@@ -1067,217 +384,6 @@
 
     return used;
   }  
-
-async function loadCandidatesForSelectedSlot() {
-  const slotId = selected?.slotId || null;
-  const dayISO = selected?.dayISO || null;
-
-  if (!slotId || !dayISO || !slots[slotId]) {
-    candidateRows = [];
-    renderCandidateResults();
-    return;
-  }
-
-  const slot = slots[slotId];
-  const discovery = slot.discovery || {};
-  const excludeTrackIds = Array.from(getAllUsedTrackIds());
-
-  if (candidatePoolTitle) {
-    candidatePoolTitle.textContent = `Candidati per ${safeText(slot.name, "Slot")} • ${dayISO}`;
-  }
-
-  try {
-    const resp = await fetch("/planner/api/candidates", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        slot_id: slotId,
-        day_iso: dayISO,
-        discovery,
-        k: 100,
-        exclude_track_ids: excludeTrackIds
-      })
-    });
-
-    const data = await resp.json();
-
-    if (!resp.ok || !data?.ok) {
-      throw new Error(data?.error || `HTTP ${resp.status}`);
-    }
-
-    candidateRows = Array.isArray(data.tracks) ? data.tracks : [];
-    setDebug(data.report || {});
-    renderCandidateResults();
-
-  } catch (err) {
-    console.error("Candidates load failed:", err);
-    candidateRows = [];
-    renderCandidateResults(`Unable to load candidates: ${err.message}`);
-  }
-}
-
-  function renderCandidateResults(errorMsg = "") {
-    if (!candidateResultsBody || !candidateResultsCount) return;
-
-    const slotId = selected?.slotId || null;
-    const dayISO = selected?.dayISO || null;
-    const slot = slotId ? slots[slotId] : null;
-
-    if (!slotId || !dayISO || !slot) {
-      candidateResultsBody.innerHTML = `
-        <tr class="candidate-empty-row">
-          <td colspan="9">Nessuna fascia selezionata.</td>
-        </tr>
-      `;
-      candidateResultsCount.textContent = "0 candidati";
-      return;
-    }
-
-    if (errorMsg) {
-      candidateResultsBody.innerHTML = `
-        <tr class="candidate-empty-row">
-          <td colspan="9">${escapeHtml(errorMsg)}</td>
-        </tr>
-      `;
-      candidateResultsCount.textContent = "0 candidati";
-      return;
-    }
-
-    const q = safeText(candidateSearch?.value, "").toLowerCase();
-    const sortBy = safeText(candidateSort?.value, "match");
-
-    const bpmMin = candidateBpmMin?.value !== "" ? Number(candidateBpmMin.value) : null;
-    const bpmMax = candidateBpmMax?.value !== "" ? Number(candidateBpmMax.value) : null;
-
-    const energyMin = candidateEnergyMin?.value !== "" ? Number(candidateEnergyMin.value) : null;
-    const energyMax = candidateEnergyMax?.value !== "" ? Number(candidateEnergyMax.value) : null;
-
-    const moodMin = candidateMoodMin?.value !== "" ? Number(candidateMoodMin.value) : null;
-    const moodMax = candidateMoodMax?.value !== "" ? Number(candidateMoodMax.value) : null;
-
-    const danceMin = candidateDanceMin?.value !== "" ? Number(candidateDanceMin.value) : null;
-    const danceMax = candidateDanceMax?.value !== "" ? Number(candidateDanceMax.value) : null;
-
-    const usedIds = getAllUsedTrackIds();
-    const dayTrackIds = new Set(getTrackIdsForSelectedDay(slot, dayISO));
-
-    let rows = [...candidateRows];
-
-    if (hideUsedCandidates) {
-      rows = rows.filter((r) => {
-        const id = safeText(r.track_id, "");
-        return !usedIds.has(id);
-      });
-    }
-
-    rows = rows.filter((r) => {
-      const textBlob = [
-        safeText(r.title, ""),
-        safeText(r.artist, ""),
-        safeText(r.genre, "")
-      ].join(" ").toLowerCase();
-
-      if (q && !textBlob.includes(q)) return false;
-
-      const bpm = Number(r.bpm);
-      const energy = Number(r.energy);
-      const mood = Number(r.valence ?? r.mood);
-      const dance = Number(r.danceability);
-
-      if (bpmMin != null && (!Number.isFinite(bpm) || bpm < bpmMin)) return false;
-      if (bpmMax != null && (!Number.isFinite(bpm) || bpm > bpmMax)) return false;
-
-      if (energyMin != null && (!Number.isFinite(energy) || energy < energyMin)) return false;
-      if (energyMax != null && (!Number.isFinite(energy) || energy > energyMax)) return false;
-
-      if (moodMin != null && (!Number.isFinite(mood) || mood < moodMin)) return false;
-      if (moodMax != null && (!Number.isFinite(mood) || mood > moodMax)) return false;
-
-      if (danceMin != null && (!Number.isFinite(dance) || dance < danceMin)) return false;
-      if (danceMax != null && (!Number.isFinite(dance) || dance > danceMax)) return false;
-
-      return true;
-    });
-
-    rows.sort((a, b) => {
-      const av = Number(a[sortBy] ?? (sortBy === "mood" ? a.valence : null));
-      const bv = Number(b[sortBy] ?? (sortBy === "mood" ? b.valence : null));
-
-      if (sortBy === "match" || sortBy === "popularity") {
-        return (Number.isFinite(bv) ? bv : -Infinity) - (Number.isFinite(av) ? av : -Infinity);
-      }
-
-      return (Number.isFinite(av) ? av : Infinity) - (Number.isFinite(bv) ? bv : Infinity);
-    });
-
-    if (!rows.length) {
-      candidateResultsBody.innerHTML = `
-        <tr class="candidate-empty-row">
-          <td colspan="9">Nessun candidato con questi filtri.</td>
-        </tr>
-      `;
-      candidateResultsCount.textContent = "0 candidati";
-      return;
-    }
-
-    candidateResultsBody.innerHTML = rows.map((row) => {
-      const id = safeText(row.track_id, "");
-      const alreadyInDay = dayTrackIds.has(id);
-
-      return `
-        <tr>
-          <td>${escapeHtml(safeText(row.title, "—"))}</td>
-          <td>${escapeHtml(safeText(row.artist, "—"))}</td>
-          <td>${Number.isFinite(Number(row.bpm)) ? Math.round(Number(row.bpm)) : "—"}</td>
-          <td>${Number.isFinite(Number(row.match)) ? Math.round(Number(row.match)) : "—"}</td>
-          <td>${Number.isFinite(Number(row.energy)) ? Number(row.energy).toFixed(2) : "—"}</td>
-          <td>${Number.isFinite(Number(row.valence ?? row.mood)) ? Number(row.valence ?? row.mood).toFixed(2) : "—"}</td>
-          <td>${Number.isFinite(Number(row.danceability)) ? Number(row.danceability).toFixed(2) : "—"}</td>
-          <td>${escapeHtml(safeText(row.genre, "—"))}</td>
-          <td>
-            ${
-              alreadyInDay
-                ? `<span class="hint">Aggiunto</span>`
-                : `<button class="candidate-add-btn" type="button" data-track-id="${escapeHtml(id)}">+ Aggiungi</button>`
-            }
-          </td>
-        </tr>
-      `;
-    }).join("");
-
-    candidateResultsCount.textContent = `${rows.length} candidati`;
-
-    candidateResultsBody.querySelectorAll(".candidate-add-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const trackId = safeText(btn.dataset.trackId, "");
-        const picked = candidateRows.find((r) => safeText(r.track_id, "") === trackId);
-        if (!picked) return;
-
-        const playlist = ensureTrackEnabledFlags(slot, dayISO);
-
-        if (!playlist.some((t) => safeText(t.track_id, "") === trackId)) {
-          playlist.push({
-            ...picked,
-            enabled: true
-          });
-
-          candidateRows = candidateRows.filter((r) => safeText(r.track_id, "") !== trackId);
-
-          slot.playlistsByDay[dayISO] = playlist;
-          if (getPlaylistSortMode(slot, dayISO) !== "random") reorderDay(slot, dayISO);
-          save();
-          applySelectedSlotToEditor(slot, dayISO);
-          renderSelectedSlotPlaylist();
-
-          if (window.isSlotEditMode) {
-            loadCandidatesForSelectedSlot();
-          }
-
-          renderCandidateResults();
-        }
-      });
-    });
-  }
 
   // Same rules as app/services/flow.py
   function orderByFlow(playlist, mode) {
@@ -1320,227 +426,502 @@ async function loadCandidatesForSelectedSlot() {
     Object.keys(slot.playlistsByDay || {}).forEach((dayISO) => reorderDay(slot, dayISO));
   }
 
-  function updateSlotSortIndicator() {
-    if (!slotSortIndicator) return;
-
-    const mode = getSelectedPlaylistSortMode();
-
-    if (mode === "rise") {
-      slotSortIndicator.textContent = "▲";
-      slotSortIndicator.title = "BPM crescenti";
-      return;
+  // ---------------- The week ----------------
+  function slotsOfDay(c) {
+    const out = [];
+    for (let r = 0; r < rows; r++) {
+      const slotId = gridState[r][c];
+      if (!slotId) continue;
+      const first = r;
+      while (r + 1 < rows && gridState[r + 1][c] === slotId) r++;
+      const from = timeToMin(START_DAY) + first * STEP_MIN;
+      out.push({ slotId, slot: slots[slotId], from, to: from + (r - first + 1) * STEP_MIN });
     }
-
-    if (mode === "fall") {
-      slotSortIndicator.textContent = "▼";
-      slotSortIndicator.title = "BPM decrescenti";
-      return;
-    }
-
-    if (mode === "arc") {
-      slotSortIndicator.textContent = "▲▼";
-      slotSortIndicator.title = "I BPM salgono, poi scendono";
-      return;
-    }
-
-    slotSortIndicator.textContent = "•";
-    slotSortIndicator.title = "Ordine casuale";
+    return out;
   }
 
+  // From 11 like most venues, or from the first slot if it starts earlier
+  function firstMinute() {
+    const starts = Object.values(slots).map((s) => timeToMin(s.start)).filter(Number.isFinite);
+    return Math.max(timeToMin(START_DAY), Math.floor(Math.min(11 * 60, ...starts) / 60) * 60);
+  }
+  const place = (minute) => ((minute - firstMinute()) / (timeToMin(END_DAY) - firstMinute())) * 100;
 
-  function renderSelectedSlotPlaylist() {
-    const slotId = selected?.slotId || null;
-    const dayISO = selected?.dayISO || null;
+  function barHeight(track) {
+    const value = metric === "bpm" ? (number(track.bpm) == null ? null : (Number(track.bpm) - 60) / 60) : number(track[metric]);
+    return Math.min(1, Math.max(0.06, value ?? 0.4));
+  }
 
-    if (!slotId || !dayISO || !slots[slotId]) {
-      if (slotPlaylistList) {
-        slotPlaylistList.innerHTML = `<div class="hint">—</div>`;
-      }
-      updateSlotSortIndicator();
-      return;
-    }
-
-    const slot = slots[slotId];
-    const playlist = ensureTrackEnabledFlags(slot, dayISO);
-
-    updateSlotSortIndicator();
-
-    if (!playlist.length) {
-      if (slotPlaylistList) {
-        slotPlaylistList.innerHTML = `<div class="hint">Nessun brano per questo giorno.</div>`;
-      }
-      return;
-    }
-
-    slotPlaylistList.innerHTML = playlist.map((x, i) => {
-      const title = safeText(x.title ?? x.track_name ?? x.name, "(senza titolo)");
-      const artist = safeText(x.artist ?? x.artists, "");
-      const bpm = (x.bpm != null && x.bpm !== "")
-        ? `<span class="muted"> • ${escapeHtml(String(Math.round(Number(x.bpm))))} BPM</span>`
-        : "";
-
-      return `
-        <div class="pl-item">
-          <div class="pl-item-row">
-            <button
-              type="button"
-              class="pl-remove-btn ${window.isSlotEditMode ? "" : "is-hidden"}"
-              data-track-index="${i}"
-              aria-label="Togli brano"
-              title="Togli brano"
-            >×</button>
-
-            <span class="pl-item-text">
-              ${i + 1}. ${escapeHtml(title)}${artist ? " — " + escapeHtml(artist) : ""}${bpm}
-            </span>
-          </div>
-        </div>
-      `;
+  function wavePath(tracks) {
+    return tracks.map((t, i) => {
+      const x = (((i + 0.5) / tracks.length) * 100).toFixed(2), h = barHeight(t) ** 1.4 * 21;
+      return `M${x} ${(24 - h).toFixed(1)}V${(24 + h).toFixed(1)}`;
     }).join("");
+  }
 
-    slotPlaylistList.querySelectorAll(".pl-remove-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
+  function segment({ slotId, slot, from, to }, c) {
+    const dayISO = computeDayISO(c);
+    const tracks = getEnabledPlaylist(slot, dayISO);
+    const name = safeText(slot.name, "Fascia");
+    const isSelected = selected.slotId === slotId && selected.dayISO === dayISO;
 
-        const idx = Number(btn.dataset.trackIndex);
-        if (!Number.isInteger(idx) || !playlist[idx]) return;
+    const node = el("div", "seg" + (isSelected ? " is-selected" : ""));
+    node.style.cssText = `left:${place(from)}%;width:calc(${place(to) - place(from)}% - 4px)`;
+    node.style.setProperty("--slot", colorOf(slot));
+    node.title = `${name}, ${slot.start}–${slot.end}, ${tracks.length} brani`;
+    node.tabIndex = 0;
+    node.setAttribute("role", "button");
+    node.setAttribute("aria-pressed", String(isSelected));
+    node.setAttribute("aria-label", `${dateLabel(dayDate(c), { weekday: "long", day: "numeric", month: "long" })}: ${node.title}`);
+    // "Pranzo · ordini" -> "Ordini": the color already says which meal it is
+    node.append(el("span", "seg-name", name.includes(" · ") ? capital(name.split(" · ").pop()) : name));
+    node.insertAdjacentHTML("beforeend", `<svg aria-hidden="true" viewBox="0 0 100 48" preserveAspectRatio="none"><path d="${wavePath(tracks)}" vector-effect="non-scaling-stroke"/></svg>`);
 
-        const picked = playlist[idx];
-        const pickedId = safeText(picked.track_id, "");
-        const originalIdx = playlist.findIndex((t) => safeText(t.track_id, "") === pickedId);
+    node.addEventListener("click", () => select(slotId, dayISO));
+    node.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      select(slotId, dayISO);
+      document.querySelector(".seg.is-selected")?.focus();
+    });
+    node.draggable = true;
+    node.addEventListener("dragstart", (e) => {
+      const box = node.getBoundingClientRect();
+      dragged = { slotId, col: c, grab: ((e.clientX - box.left) / box.width) * (to - from) };
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", name);
+      node.classList.add("is-dragged");
+    });
+    node.addEventListener("dragend", () => {
+      dragged = null;
+      node.classList.remove("is-dragged");
+      clearGhost();
+    });
+    return node;
+  }
 
-        if (originalIdx < 0) return;
+  function renderWeek() {
+    const lanes = $("lanes"), hours = $("hours");
+    lanes.replaceChildren();
+    hours.replaceChildren();
+    for (let m = firstMinute(); m < timeToMin(END_DAY); m += 60) {
+      const h = el("span", "", String(m / 60));
+      h.style.left = `${place(m)}%`;
+      hours.append(h);
+    }
 
-        playlist.splice(originalIdx, 1);
-        slot.playlistsByDay[dayISO] = playlist;
-
-        save();
-        applySelectedSlotToEditor(slot, dayISO);
-        renderSelectedSlotPlaylist();
+    const cols = overview ? [...Array(COLS).keys()] : [...Array(7).keys()].map((d) => week * 7 + d);
+    const today = fmtLocalISODate(todayStart());
+    for (const c of cols) {
+      const d = dayDate(c);
+      if (overview && c % 7 === 0) lanes.append(el("div", "week-title", `Settimana ${c / 7 + 1}`));
+      const lane = el("div", "lane" + (computeDayISO(c) === today ? " is-today" : ""));
+      const head = el("div", "lane-day");
+      head.append(el("strong", "", capital(dateLabel(d, { weekday: "short" }))), el("span", "", dateLabel(d, { day: "numeric", month: "short" })));
+      const trace = el("div", "trace");
+      trace.append(...slotsOfDay(c).map((s) => segment(s, c)));
+      trace.addEventListener("dragover", (e) => {
+        const drop = planDrop(trace, c, e.clientX);
+        if (!drop) return clearGhost();
+        showGhost(trace, drop);
+        if (drop.allowed) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }
       });
+      trace.addEventListener("dragleave", (e) => { if (!trace.contains(e.relatedTarget)) trace.querySelector(".ghost")?.remove(); });
+      trace.addEventListener("drop", (e) => {
+        e.preventDefault();
+        const drop = planDrop(trace, c, e.clientX), from = dragged;
+        clearGhost();
+        dragged = null;
+        if (!drop?.allowed) return;
+        if (drop.retime) changeSlotTime(from.slotId, drop.from);
+        else moveOrSwap(from.slotId, from.col, c, drop.swapWith);
+      });
+      lane.append(head, trace);
+      lanes.append(lane);
+    }
+    $("weekCard").classList.toggle("is-overview", overview);
+
+    const first = dayDate(cols[0]), last = dayDate(cols.at(-1));
+    const sameMonth = first.getMonth() === last.getMonth();
+    $("viewDateLabel").textContent = `${dateLabel(first, sameMonth ? { day: "numeric" } : { day: "numeric", month: "long" })} – ${dateLabel(last, { day: "numeric", month: "long" })}`;
+    $("btnPrevView").disabled = overview || week === 0;
+    $("btnNextView").disabled = overview || week === COLS / 7 - 1;
+
+    let count = 0, tracks = 0, length = 0;
+    for (const c of cols) for (const { slot } of slotsOfDay(c)) {
+      const list = getEnabledPlaylist(slot, computeDayISO(c));
+      count++; tracks += list.length; length += list.reduce((sum, t) => sum + seconds(t), 0);
+    }
+    $("planSummary").textContent = count
+      ? `${count} ${count === 1 ? "fascia" : "fasce"}, ${tracks.toLocaleString("it-IT")} brani, ${Math.round(length / 3600)} ore di musica.`
+      : "Nessuna fascia in questa settimana.";
+  }
+
+  // ---------------- Dragging ----------------
+  // Along the same day: a new time, for all the days of the slot.
+  // To another day: only that playlist, at the same time.
+  function planDrop(trace, c, clientX) {
+    const slot = dragged && slots[dragged.slotId];
+    if (!slot) return null;
+    const start = timeToMin(slot.start), length = timeToMin(slot.end) - start;
+    if (c === dragged.col) {
+      const box = trace.getBoundingClientRect();
+      const minute = firstMinute() + ((clientX - box.left) / box.width) * (timeToMin(END_DAY) - firstMinute()) - dragged.grab;
+      const from = Math.min(timeToMin(END_DAY) - length, Math.max(firstMinute(), clampToStep(minute)));
+      return from === start ? null : { retime: true, allowed: true, from, to: from + length };
+    }
+    const there = slotsOfDay(c).filter((s) => s.from < start + length && s.to > start);
+    const same = there.length === 1 && getSlotTimeKey(there[0].slot) === getSlotTimeKey(slot);
+    return { allowed: !there.length || same, from: start, to: start + length, swapWith: same ? there[0].slotId : null };
+  }
+
+  function clearGhost() { document.querySelector(".ghost")?.remove(); }
+  function showGhost(trace, drop) {
+    clearGhost();
+    const ghost = el("div", "ghost" + (drop.allowed ? "" : " is-denied"),
+      drop.retime ? `${minToTime(drop.from)}, tutti i giorni` : !drop.allowed ? "Occupato" : drop.swapWith ? "Scambia" : "Sposta qui");
+    ghost.style.cssText = `left:${place(drop.from)}%;width:calc(${place(drop.to) - place(drop.from)}% - 4px)`;
+    trace.append(ghost);
+  }
+
+  function moveOrSwap(slotId, fromCol, toCol, swapWith) {
+    const slot = slots[slotId], from = computeDayISO(fromCol), to = computeDayISO(toCol);
+    const moving = slot.playlistsByDay[from] || [];
+    if (swapWith) {
+      const other = slots[swapWith];
+      slot.playlistsByDay[from] = other.playlistsByDay[to] || [];
+      other.playlistsByDay[to] = moving;
+    } else {
+      slot.playlistsByDay[to] = moving;
+      slot.playlistsByDay[from] = [];
+      slot.extraDays = [...(slot.extraDays || []).filter((d) => d !== from), to];
+      slot.hiddenDays = [...(slot.hiddenDays || []).filter((d) => d !== to), from];
+      cleanSlotDayOverrides(slot);
+    }
+    selected = { slotId: swapWith || slotId, dayISO: to };
+    save();
+    render();
+  }
+
+  function changeSlotTime(slotId, fromMinute) {
+    const slot = slots[slotId];
+    const length = timeToMin(slot.end) - timeToMin(slot.start);
+    const moved = { ...slot, start: minToTime(fromMinute), end: minToTime(fromMinute + length) };
+    const conflicts = findConflictingSlotIds(moved, slotId);
+    if (!confirmOverwriteConflicts(conflicts)) return false;
+    conflicts.forEach((id) => { delete slots[id]; });
+    slots[slotId] = moved;
+    save();
+    render();
+    return true;
+  }
+
+  // ---------------- The selected slot ----------------
+  const current = () => {
+    const slot = slots[selected.slotId];
+    return slot && selected.dayISO ? { slot, dayISO: selected.dayISO, tracks: getEnabledPlaylist(slot, selected.dayISO) } : null;
+  };
+
+  function select(slotId, dayISO) {
+    selected = { slotId, dayISO };
+    trackId = null;
+    render();
+    if (candidateMode) openCandidates("add");
+  }
+
+  // Something is always selected: the slot asked for, else the first one on screen
+  function ensureSelection() {
+    const cols = overview ? [...Array(COLS).keys()] : [...Array(7).keys()].map((d) => week * 7 + d);
+    const shown = cols.flatMap((c) => slotsOfDay(c).map((s) => ({ slotId: s.slotId, dayISO: computeDayISO(c) })));
+    if (shown.some((s) => s.slotId === selected.slotId && s.dayISO === selected.dayISO)) return;
+    const next = shown.find((s) => s.slotId === selected.slotId) || shown[0] || { slotId: null, dayISO: null };
+    if (next.slotId !== selected.slotId || next.dayISO !== selected.dayISO) closeCandidates();
+    selected = next;
+    trackId = null;
+  }
+
+  function gauge(label, value, text, limits, format, [lo, hi]) {
+    const box = el("div", "gauge"), top = el("div", "gauge-top");
+    top.append(el("span", "", label), el("strong", "", text));
+    box.append(top);
+    const at = (v) => Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100));
+    const bar = el("div", "gauge-bar");
+    const [a, b] = limits.map(number);
+    if (a != null || b != null) {
+      const range = el("i", "gauge-range"), from = at(a ?? lo), to = at(b ?? hi);
+      range.style.cssText = `left:${from}%;width:${to - from}%`;
+      bar.append(range);
+    }
+    if (value != null) {
+      const mark = el("i", "gauge-mark");
+      mark.style.left = `${at(value)}%`;
+      bar.append(mark);
+    }
+    box.append(bar, el("small", "", a == null && b == null ? "Nessun limite"
+      : a == null ? `Limite: fino a ${format(b)}` : b == null ? `Limite: da ${format(a)}` : `Limiti ${format(a).replace("%", "")}–${format(b)}`));
+    return box;
+  }
+
+  function renderSlot() {
+    const now = current();
+    $("slotCard").hidden = !now;
+    if (!now) return;
+    const { slot, dayISO, tracks } = now, limits = slot.discovery || {};
+    const stats = computePlaylistStats(tracks);
+    const total = tracks.reduce((sum, t) => sum + seconds(t), 0);
+    const start = timeToMin(slot.start), lengthMinutes = timeToMin(slot.end) - start;
+    const mode = getPlaylistSortMode(slot, dayISO);
+    $("slotCard").style.setProperty("--slot", colorOf(slot));
+
+    $("slotWhen").textContent = `${capital(dateLabel(new Date(`${dayISO}T00:00:00`), { weekday: "long", day: "numeric", month: "long" }))}, ${slot.start}–${slot.end}`;
+    $("slotName").textContent = safeText(slot.name, "Fascia");
+    const italian = tracks.filter((t) => t.italian).length, missing = Math.round(lengthMinutes - total / 60);
+    const measured = tracks.every((t) => number(t.seconds)); // older plans did not keep the length
+    $("slotCount").textContent = `${tracks.length} ${tracks.length === 1 ? "brano" : "brani"}, ${measured ? "" : "circa "}${Math.round(total / 60)} minuti`
+      + (italian ? `, ${italian} ${italian === 1 ? "italiano" : "italiani"}` : "") + ".";
+    $("slotMissing").hidden = !measured || missing < 2;
+    $("slotMissing").textContent = `Mancano ${missing} minuti per coprire la fascia.`;
+    const inPercent = (v) => String(Math.round(v * 100));
+    $("slotGauges").replaceChildren(
+      gauge("BPM medi", stats.bpm, stats.bpm == null ? "—" : String(Math.round(stats.bpm)), [limits.tempo_min, limits.tempo_max], (v) => String(Math.round(v)), [55, 135]),
+      gauge("Energia", stats.energy, percent(stats.energy), [limits.energy_min, limits.energy_max], (v) => `${inPercent(v)}%`, [0, 1]),
+    );
+    $("slotMood").textContent = percent(stats.mood);
+    $("slotDance").textContent = percent(stats.danceability);
+    $("slotGenres").textContent = stats.topGenres.join(", ") || "—";
+
+    $("flowTitle").textContent = FLOW_TITLES[mode];
+    $("flowSelect").value = mode;
+    if (!tracks.some((t) => t.track_id === trackId)) trackId = tracks[0]?.track_id ?? null;
+    renderScore(tracks, total, start);
+    renderTrack(tracks);
+  }
+
+  function renderScore(tracks, total, start) {
+    const bars = $("scoreBars"), list = $("trackList");
+    bars.replaceChildren();
+    list.replaceChildren();
+    const bpms = tracks.map((t) => number(t.bpm)), known = bpms.filter((b) => b != null);
+    const lo = Math.min(...known), hi = Math.max(...known);
+    let at = 0, line = "";
+    tracks.forEach((t, i) => {
+      const x = at / total, w = seconds(t) / total;
+      if (bpms[i] != null) line += `${line ? "L" : "M"}${((x + w / 2) * 1000).toFixed(1)} ${(hi === lo ? 40 : 68 - ((bpms[i] - lo) / (hi - lo)) * 56).toFixed(1)}`;
+      const title = safeText(t.title, "(senza titolo)"), pick = () => { trackId = t.track_id; renderTrack(tracks); };
+
+      const bar = el("span", "bar"); // the list below is its accessible version
+      bar.dataset.track = t.track_id;
+      bar.style.cssText = `left:${x * 100}%;width:${w * 100}%`;
+      bar.title = `${title}, ${safeText(t.artist, "")}, ${bpms[i] == null ? "—" : Math.round(bpms[i])} BPM, energia ${percent(number(t.energy))}`;
+      const fill = el("i");
+      fill.style.height = `${Math.max(3, (number(t.energy) ?? 0) * 54)}%`;
+      bar.append(fill);
+      bar.addEventListener("click", pick);
+      bars.append(bar);
+
+      const row = el("button", "track-row");
+      row.type = "button";
+      row.dataset.track = t.track_id;
+      const text = el("span", "track-text");
+      text.append(el("strong", "", title), el("span", "", safeText(t.artist, "")));
+      row.append(el("span", "track-at", clock(start + at / 60)), text, el("span", "track-bpm", bpms[i] == null ? "—" : String(Math.round(bpms[i]))));
+      row.addEventListener("click", pick);
+      list.append(row);
+      at += seconds(t);
+    });
+    $("scoreLine").setAttribute("d", line || "M0 0");
+    $("scoreTimes").replaceChildren(...(tracks.length ? [0, 0.5, 1].map((f) => el("span", "", clock(start + (total * f) / 60))) : []));
+    if (!tracks.length) list.append(el("p", "empty-note", "Nessun brano per questo giorno."));
+  }
+
+  function renderTrack(tracks) {
+    document.querySelectorAll("#scoreBars .bar,#trackList .track-row").forEach((n) => {
+      const on = n.dataset.track === trackId;
+      n.classList.toggle("is-selected", on);
+      if (n.tagName === "BUTTON") n.setAttribute("aria-pressed", String(on));
+    });
+    const t = tracks.find((x) => x.track_id === trackId);
+    $("trackNow").hidden = !t;
+    if (!t) return;
+    $("trackTitle").textContent = safeText(t.title, "(senza titolo)");
+    $("trackSub").textContent = `${safeText(t.artist, "Artista sconosciuto")}. ${number(t.bpm) == null ? "—" : Math.round(t.bpm)} BPM, energia ${percent(number(t.energy))}, mood ${percent(number(t.valence))}`;
+    $("trackSpotify").href = $("trackCover").href = `https://open.spotify.com/track/${encodeURIComponent(t.track_id)}`;
+    if (candidateMode === "replace") $("candidatePoolTitle").textContent = `Al posto di “${safeText(t.title, "questo brano")}”`;
+    showCover(t.track_id);
+  }
+
+  const covers = new Map(); // track id -> image address, or null
+  async function showCover(id) {
+    const box = $("trackCover"), note = $("trackNote");
+    box.replaceChildren(note);
+    if (!covers.has(id)) {
+      try { covers.set(id, (await (await fetch(`/api/covers?ids=${encodeURIComponent(id)}`)).json())[id] || null); } catch { return; }
+    }
+    if (id !== trackId || !covers.get(id)) return;
+    const img = el("img");
+    img.alt = "";
+    img.onload = () => { if (id === trackId) box.replaceChildren(img); };
+    img.src = covers.get(id);
+  }
+
+  function removeTrack() {
+    const now = current();
+    if (!now) return;
+    const at = now.tracks.findIndex((t) => t.track_id === trackId);
+    now.slot.playlistsByDay[now.dayISO] = now.slot.playlistsByDay[now.dayISO].filter((t) => t.track_id !== trackId);
+    trackId = (now.tracks[at + 1] || now.tracks[at - 1])?.track_id ?? null;
+    save();
+    render();
+  }
+
+  function deleteSelectedSlot() {
+    const slot = slots[selected.slotId];
+    if (!slot || !confirm(`Eliminare la fascia “${slot.name}” da tutti i giorni?\n\nL'operazione non si può annullare.`)) return;
+    delete slots[selected.slotId];
+    closeCandidates();
+    save();
+    render();
+  }
+
+  function initSlotEditor() {
+    const dialog = $("slotDialog");
+    $("btnEditSlot").addEventListener("click", () => {
+      const slot = slots[selected.slotId];
+      if (!slot) return;
+      const length = timeToMin(slot.end) - timeToMin(slot.start), times = [];
+      for (let m = timeToMin(START_DAY); m <= timeToMin(END_DAY) - length; m += STEP_MIN) times.push(minToTime(m));
+      if (!times.includes(slot.start)) times.unshift(slot.start);
+      $("editStart").replaceChildren(...times.map((t) => new Option(`${t}–${minToTime(timeToMin(t) + length)}`, t)));
+      $("editName").value = slot.name;
+      $("editColor").value = colorOf(slot);
+      $("editStart").value = slot.start;
+      dialog.showModal();
+    });
+    $("editCancel").addEventListener("click", () => dialog.close());
+    $("slotForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const slot = slots[selected.slotId];
+      slot.name = safeText($("editName").value, slot.name);
+      slot.color = $("editColor").value;
+      dialog.close();
+      if ($("editStart").value !== slot.start) {
+        if (changeSlotTime(selected.slotId, timeToMin($("editStart").value))) return;
+      }
+      save();
+      render();
     });
   }
 
-  // ---------------- Click handling ----------------
+  // ---------------- Candidates: tracks to add or to put in place of another ----------------
+  function closeCandidates() {
+    candidateMode = null;
+    candidateRows = [];
+    $("candidatePoolPanel").hidden = true;
+  }
 
-  function onCellClick(e) {
-    const r = parseInt(e.currentTarget.dataset.r, 10);
-    const c = parseInt(e.currentTarget.dataset.c, 10);
-
-    const slotId = gridState?.[r]?.[c] || null;
-    if (!slotId) {
-      selected = { slotId: null, dayISO: null };
-      repaintAll();
-      renderSidebarEmpty("Nessuna playlist a quest'ora.");
-      return;
-    }
-
-    const slot = slots[slotId];
-    if (!slot) {
-      selected = { slotId: null, dayISO: null };
-      repaintAll();
-      renderSidebarEmpty("Fascia non trovata.");
-      return;
-    }
-
-    const dayISO = computeDayISO(c);
-    selected = { slotId, dayISO };
-    repaintAll();
-
-    if (slotPeriod) slotPeriod.textContent = safeText(slot.name, "—");
-    if (slotTimeInfo) slotTimeInfo.textContent = `${slot.start}–${slot.end}`;
-
-    ensureTrackEnabledFlags(slot, dayISO);
-    applySelectedSlotToEditor(slot, dayISO);
-    renderSelectedSlotPlaylist();
-
-    if (window.isSlotEditMode) {
-      loadCandidatesForSelectedSlot();
+  async function openCandidates(mode) {
+    const now = current();
+    if (!now) return closeCandidates();
+    candidateMode = mode;
+    candidateRows = [];
+    const track = now.tracks.find((t) => t.track_id === trackId);
+    $("candidatePoolTitle").textContent = mode === "replace" ? `Al posto di “${safeText(track?.title, "questo brano")}”` : `Aggiungi a ${safeText(now.slot.name, "questa fascia")}`;
+    $("candidatePoolPanel").hidden = false;
+    $("candidateResultsCount").textContent = "Cerco i brani adatti…";
+    $("candidateResultsBody").replaceChildren();
+    const asked = `${selected.slotId}|${selected.dayISO}`;
+    try {
+      const resp = await fetch("/planner/api/candidates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slot_id: selected.slotId, day_iso: now.dayISO, discovery: now.slot.discovery || {}, k: 100, exclude_track_ids: [...getAllUsedTrackIds()] }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      if (!candidateMode || asked !== `${selected.slotId}|${selected.dayISO}`) return;
+      const limits = now.slot.discovery || {};
+      candidateRows = (data.tracks || []).filter((t) => LIMITS.every(([name, key]) => {
+        const lo = number(limits[`${name}_min`]), hi = number(limits[`${name}_max`]), v = number(t[key]);
+        return (lo == null || (v != null && v >= lo - 0.5 * (key === "bpm"))) && (hi == null || (v != null && v <= hi + 0.5 * (key === "bpm")));
+      }));
+      renderCandidates();
+    } catch (e) {
+      console.error(e);
+      $("candidateResultsCount").textContent = `Non riesco a cercare i brani: ${e.message}`;
     }
   }
 
+  const LIMITS = [["tempo", "bpm"], ["energy", "energy"], ["danceability", "danceability"], ["valence", "valence"]]; // bpm is rounded
+  const FILTERS = [["candidateBpmMin", "candidateBpmMax", "bpm", 1], ["candidateEnergyMin", "candidateEnergyMax", "energy", 100],
+    ["candidateMoodMin", "candidateMoodMax", "valence", 100], ["candidateDanceMin", "candidateDanceMax", "danceability", 100]];
 
-  function deleteSelectedSlot() {
-    const slotId = selected.slotId;
-
-    if (!slotId || !slots[slotId]) {
-      return;
+  function renderCandidates() {
+    if (!candidateMode) return;
+    const query = $("candidateSearch").value.trim().toLowerCase(), sort = $("candidateSort").value;
+    const found = candidateRows.filter((t) => {
+      if (query && ![t.title, t.artist, t.genre].join(" ").toLowerCase().includes(query)) return false;
+      return FILTERS.every(([min, max, key, scale]) => {
+        const lo = number($(min).value), hi = number($(max).value), v = number(t[key]);
+        return (lo == null || (v != null && v * scale >= lo)) && (hi == null || (v != null && v * scale <= hi));
+      });
+    });
+    const down = sort === "match" || sort === "popularity" ? -1 : 1;
+    found.sort((a, b) => down * ((number(a[sort]) ?? down * -Infinity) - (number(b[sort]) ?? down * -Infinity)) || 0);
+    $("candidateResultsCount").textContent = found.length ? `${found.length} ${found.length === 1 ? "brano" : "brani"} dentro i limiti della fascia` : candidateRows.length ? "Nessun brano con questi filtri." : "Nessun altro brano dentro i limiti della fascia.";
+    const body = $("candidateResultsBody");
+    body.replaceChildren();
+    for (const t of found) {
+      const tr = el("tr"), name = el("td", "candidate-name");
+      name.append(el("strong", "", safeText(t.title, "—")), el("span", "", safeText(t.artist, "—")));
+      const button = el("button", "btn secondary", candidateMode === "replace" ? "Scegli" : "Aggiungi");
+      button.type = "button";
+      button.setAttribute("aria-label", `${button.textContent} ${safeText(t.title, "")}`);
+      button.addEventListener("click", () => useCandidate(t));
+      const action = el("td");
+      action.append(button);
+      tr.append(name, el("td", "", number(t.bpm) == null ? "—" : String(Math.round(t.bpm))), el("td", "", percent(number(t.energy))),
+        el("td", "", percent(number(t.valence))), el("td", "", percent(number(t.danceability))), el("td", "candidate-genre", safeText(t.genre, "—")), action);
+      body.append(tr);
     }
+  }
 
-    const ok = confirm(
-      `Eliminare la fascia "${slots[slotId].name}"?\n\nL'operazione non si può annullare.`
-    );
-
-    if (!ok) return;
-
-    delete slots[slotId];
-
-    selected = {
-      slotId: null,
-      dayISO: null
-    };
-
+  function useCandidate(track) {
+    const now = current();
+    if (!now) return;
+    const list = now.slot.playlistsByDay[now.dayISO] || [], replacing = candidateMode === "replace";
+    const at = replacing ? list.findIndex((t) => t.track_id === trackId) : -1;
+    const added = { ...track, enabled: true };
+    if (at >= 0) list.splice(at, 1, added); else list.push(added);
+    now.slot.playlistsByDay[now.dayISO] = list;
+    if (getPlaylistSortMode(now.slot, now.dayISO) !== "random") reorderDay(now.slot, now.dayISO);
+    candidateRows = candidateRows.filter((t) => t.track_id !== track.track_id);
+    trackId = track.track_id;
     save();
-
-    rebuildEverything();
-
-    renderSidebarEmpty("Fascia eliminata.");
+    if (replacing) closeCandidates();
+    render();
+    renderCandidates();
   }
 
-  // ---------------- Slot editor events ----------------
-  function onSlotEditorChange() {
-    const slotId = selected.slotId;
-    if (!slotId || !slots[slotId]) return;
-
-    const s = slots[slotId];
-
-    if (slotColorEdit) s.color = slotColorEdit.value || s.color;
-
-    slots[slotId] = s;
-    save();
-
-    renderSidebarSlots();
-    renderSummary();
-    repaintAll();
+  function initCandidates() {
+    $("btnReplaceTrack").addEventListener("click", () => openCandidates("replace"));
+    $("btnAddTrack").addEventListener("click", () => openCandidates("add"));
+    $("btnCloseCandidates").addEventListener("click", closeCandidates);
+    const inputs = ["candidateSearch", "candidateSort", ...FILTERS.flatMap((f) => f.slice(0, 2))];
+    inputs.forEach((id) => $(id).addEventListener("input", renderCandidates));
+    $("btnResetCandidateFilters").addEventListener("click", () => {
+      inputs.forEach((id) => { $(id).value = id === "candidateSort" ? "match" : ""; });
+      renderCandidates();
+    });
   }
 
-  // ---------------- Window navigation ----------------
-  function shiftWindow(days) {
-    const d = new Date(startDate);
-    d.setDate(d.getDate() + days);
-    startDate = d;
-    save();
-    rebuildEverything();
-    renderSidebarEmpty("Changed window. Click a cell.");
-  }
-
-  // ---------------- Export / Publish ----------------
+  // ---------------- Export and import ----------------
   function occurrencesInViewForSlot(slot) {
-    const weekdays = new Set(normalizeWeekdays(slot.weekdays || [1,2,3,4,5]));
-    const weeks = Math.max(1, Number(slot.weeks) || 1);
-    const out = [];
-
-    for (let c = 0; c < COLS; c++) {
-      const weekIndex = Math.floor(c / 7) + 1;
-      if (weekIndex > weeks) continue;
-
-      const d = new Date(startDate);
-      d.setDate(startDate.getDate() + c);
-
-      if (!weekdays.has(d.getDay())) continue;
-      out.push(computeDayISO(c));
-    }
-
-    return out;
+    return Array.from({ length: COLS }, (_, c) => c).filter((c) => isSlotOnDay(slot, c)).map(computeDayISO);
   }
 
   async function exportTimetableJSON() {
     const slotIds = Object.keys(slots);
-    if (!slotIds.length) {
-      renderSidebarEmpty("Niente da esportare: aggiungi fasce da Discovery.");
-      return;
-    }
-
-    setDebug("Preparing JSON export...");
+    if (!slotIds.length) return;
 
     const items = [];
 
@@ -1550,14 +931,6 @@ async function loadCandidatesForSelectedSlot() {
 
       const days = occurrencesInViewForSlot(slot);
       if (!days.length) continue;
-
-      // generate missing before export
-      const missing = days.filter(d => !(slot.playlistsByDay?.[d]?.length));
-      if (missing.length) {
-        // opzionale: segnala
-        setDebug({ warning: "missing_playlists", slot_id: slotId, days: missing });
-      }
-
 
       for (const dayISO of days) {
         items.push({
@@ -1594,10 +967,7 @@ async function loadCandidatesForSelectedSlot() {
     a.remove();
 
     URL.revokeObjectURL(url);
-
-    if (slotInfo) slotInfo.textContent = `Export ready: ${items.length} occurrencies.`;
   }
-
 
   function csvEscape(value) {
     if (value === null || value === undefined) return "";
@@ -1659,7 +1029,6 @@ async function loadCandidatesForSelectedSlot() {
     downloadTextFile(`sisma_planning_spotify_${fmtLocalISODate(startDate)}.csv`, csv);
   }
 
-
   function findConflictingSlotIds(candidateSlot, candidateSlotId = null) {
     const conflicts = new Set();
     const cells = computeCoverageCellsForSlot(candidateSlot);
@@ -1689,7 +1058,6 @@ async function loadCandidatesForSelectedSlot() {
       `Questa fascia si sovrappone a: ${names}. Vuoi sostituirle?`
     );
   }
-
 
   function normalizeImportedTrack(track) {
     if (!track || typeof track !== "object") return null;
@@ -1758,7 +1126,7 @@ async function loadCandidatesForSelectedSlot() {
 
   function importPlanFromTimetablePayload(payload) {
     if (!payload || typeof payload !== "object") {
-      throw new Error("JSON not valid.");
+      throw new Error("Il file non è un piano di SISMA.");
     }
 
     const items = Array.isArray(payload.items) ? payload.items : null;
@@ -1832,13 +1200,8 @@ async function loadCandidatesForSelectedSlot() {
     selected = { slotId: null, dayISO: null };
 
     save();
-    rebuildEverything();
-    renderSidebarEmpty("Planner caricato dal JSON.");
-    setDebug({
-      imported_slots: Object.keys(importedSlots).length,
-      imported_items: items.length,
-      window_start: fmtLocalISODate(startDate)
-    });
+    week = 0;
+    render();
   }
 
   async function handleLoadPlanFile(file) {
@@ -1862,8 +1225,7 @@ async function loadCandidatesForSelectedSlot() {
     }
   }
 
-
-  // ---------------- Calendar of Rules.xlsx ----------------
+  // ---------------- Calendar of Rules.xlsx, slots from Discovery ----------------
   function initCalendarLoader() {
     const $ = (id) => document.getElementById(id);
     const dialog = $("calendarDialog"), go = $("calendarGo");
@@ -1903,7 +1265,7 @@ async function loadCandidatesForSelectedSlot() {
       $("calendarStatus").textContent = "Preparo le fasce…";
       try {
         const calendar = (await getJSON("/planner/api/calendar")).slots;
-        const made = {}, busy = {};
+        const made = {}, busy = {}, recent = [...getAllUsedTrackIds()]; // the plan being replaced
         $("calendarBar").max = calendar.length;
         for (const [i, { rule, discovery }] of calendar.entries()) {
           $("calendarBar").value = i;
@@ -1913,7 +1275,7 @@ async function loadCandidatesForSelectedSlot() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               discovery, rule: { ...rule, weeks }, max_per_artist: DEFAULT_MAX_PER_ARTIST,
-              window_start_iso: fmtLocalISODate(monday), exclude_by_day: busy,
+              window_start_iso: fmtLocalISODate(monday), exclude_by_day: busy, recent,
             }),
           });
           for (const [id, slot] of Object.entries(plan.slots)) {
@@ -1926,8 +1288,8 @@ async function loadCandidatesForSelectedSlot() {
         startDate = monday;
         selected = { slotId: null, dayISO: null };
         save();
-        rebuildEverything();
-        renderSidebarEmpty("Calendario caricato. Seleziona una fascia.");
+        week = 0;
+        render();
         dialog.close();
         if (!localStorage.getItem(LS_PLAN_KEY)?.includes(Object.keys(made).at(-1))) {
           window.alert("Il browser non ha spazio per ricordare tutto il piano. Usa “Salva JSON” prima di chiudere la pagina.");
@@ -2060,252 +1422,94 @@ async function loadCandidatesForSelectedSlot() {
     return true;
   }
 
-  function initCandidatePoolEditMode() {
-    const btnEdit = document.getElementById("btnEditSlotPlaylist");
-    const panel = document.getElementById("candidatePoolPanel");
-    const title = document.getElementById("candidatePoolTitle");
-    const subtitle = document.getElementById("candidatePoolSubtitle");
+  // ---------------- Everything on screen ----------------
+  function render() {
+    rebuildGridStateFromSlots();
+    const empty = !Object.keys(slots).length;
+    $("emptyWeek").hidden = !empty;
+    $("plan").hidden = empty;
+    if (empty) return;
+    ensureSelection();
+    renderWeek();
+    renderSlot();
+  }
 
-    if (!btnEdit || !panel) return;
-
-    btnEdit.addEventListener("click", () => {
-      const isHidden = panel.classList.contains("is-hidden");
-
-      if (isHidden) {
-        panel.classList.remove("is-hidden");
-        window.isSlotEditMode = true;
-
-        if (title) {
-          title.textContent = "Seleziona una fascia per esplorare i candidati";
-        }
-
-        if (subtitle) {
-          subtitle.textContent = "Click a slot in the calendar to inspect candidates and refine the playlist manually.";
-        }
-
-        btnEdit.textContent = "Chiudi";
-        // The calendar gets shorter: keep the selected block in view.
-        requestAnimationFrame(() => {
-          const block = document.querySelector(".p-block.is-selected");
-          if (block && gridScroll) gridScroll.scrollTop = Math.max(0, block.offsetTop - 30);
-        });
-      } else {
-        panel.classList.add("is-hidden");
-        window.isSlotEditMode = false;
-        btnEdit.textContent = "Modifica";
-      }
-
-      renderSelectedSlotPlaylist();
-
-      if (window.isSlotEditMode) {
-        loadCandidatesForSelectedSlot();
-      } else {
-        candidateRows = [];
-        renderCandidateResults();
-      }
-
+  function initWeekControls() {
+    const switches = (box, isOn) => box.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(isOn(b))));
+    const showMetric = () => switches($("metricSwitch"), (b) => b.dataset.metric === metric);
+    try { metric = ["energy", "bpm", "valence"].find((m) => m === localStorage.getItem(LS_METRIC_KEY)) || metric; } catch { /* default */ }
+    showMetric();
+    $("metricSwitch").addEventListener("click", (e) => {
+      const button = e.target.closest("[data-metric]");
+      if (!button) return;
+      metric = button.dataset.metric;
+      try { localStorage.setItem(LS_METRIC_KEY, metric); } catch { /* not remembered */ }
+      showMetric();
+      renderWeek();
     });
-  }
-
-  function initSlotPlaylistSort() {
-    if (!btnSortSlotPlaylist) return;
-
-    updateSlotSortIndicator();
-
-    btnSortSlotPlaylist.addEventListener("click", () => {
-      const slotId = selected?.slotId || null;
-      const dayISO = selected?.dayISO || null;
-
-      if (!slotId || !dayISO || !slots[slotId]) return;
-
-      const slot = slots[slotId];
-      const currentMode = getPlaylistSortMode(slot, dayISO);
-      const nextMode = getNextPlaylistSortMode(currentMode);
-
-      setPlaylistSortMode(slot, dayISO, nextMode);
-      reorderDay(slot, dayISO);
-
-      save();
-      updateSlotSortIndicator();
-      renderSelectedSlotPlaylist();
+    $("viewSwitch").addEventListener("click", (e) => {
+      const button = e.target.closest("[data-view]");
+      if (!button) return;
+      overview = button.dataset.view === "overview";
+      if (!overview) { // back to the week of the selected day
+        const c = [...Array(COLS).keys()].find((i) => computeDayISO(i) === selected.dayISO);
+        if (c != null) week = Math.floor(c / 7);
+      }
+      switches($("viewSwitch"), (b) => (b.dataset.view === "overview") === overview);
+      render();
     });
+    const go = (step) => {
+      const c = [...Array(COLS).keys()].find((i) => computeDayISO(i) === selected.dayISO);
+      week = Math.min(COLS / 7 - 1, Math.max(0, week + step));
+      if (c != null) { // same day of the new week, if the slot is there
+        const next = week * 7 + (c % 7);
+        if (slotsOfDay(next).some((s) => s.slotId === selected.slotId)) { selected.dayISO = computeDayISO(next); trackId = null; closeCandidates(); }
+      }
+      render();
+    };
+    $("btnPrevView").addEventListener("click", () => go(-1));
+    $("btnNextView").addEventListener("click", () => go(1));
   }
 
-
-  // ---------------- Scroll sync (header) ----------------
-  function bindScrollSync() {
-    if (!gridScroll || !daysHead) return;
-    gridScroll.addEventListener("scroll", () => {
-      // sync header horizontal scroll by translating it
-      const x = gridScroll.scrollLeft;
-      daysHead.style.transform = `translateX(${-x}px)`;
-      if (timeCol) timeCol.style.setProperty("--time-offset", `${-gridScroll.scrollTop}px`);
-      updateViewDateLabel();
-    }, { passive: true });
-  }
-
-  // ---------------- View controls (do not mutate the plan window) ----------------
-  let overviewMode = false;
-  function updateViewDateLabel() {
-    if (!gridScroll || !startDate) return;
-    const label = document.getElementById("viewDateLabel");
-    const width = cssVarPx("--day-col-w", 118);
-    const week = Math.min(3, Math.max(0, Math.floor((gridScroll.scrollLeft + width / 2) / (width * 7))));
-    const first = new Date(startDate);
-    first.setDate(first.getDate() + (overviewMode ? 0 : week * 7));
-    const last = new Date(first);
-    last.setDate(last.getDate() + (overviewMode ? 27 : 6));
-    if (label) label.textContent = `${first.toLocaleDateString("it-IT", {day:"numeric", month:"short"})} – ${last.toLocaleDateString("it-IT", {day:"numeric", month:"short"})}`;
-    const prev = document.getElementById("btnPrevView");
-    const next = document.getElementById("btnNextView");
-    if (prev) prev.disabled = gridScroll.scrollLeft < 1;
-    if (next) next.disabled = gridScroll.scrollLeft >= gridScroll.scrollWidth - gridScroll.clientWidth - 2;
-  }
-  function fitCalendarView() {
-    if (!gridScroll || !gridScroll.clientWidth) return;
-    const oldWidth = cssVarPx("--day-col-w", 118);
-    const position = gridScroll.scrollLeft / oldWidth;
-    const minWidth = overviewMode ? 90 : 92;
-    const width = Math.max(minWidth, gridScroll.clientWidth / (overviewMode ? COLS : 7));
-    document.documentElement.style.setProperty("--day-col-w", `${width}px`);
-    gridScroll.scrollLeft = position * width;
-    daysHead.style.transform = `translateX(${-gridScroll.scrollLeft}px)`;
-    renderBlocksOverlay();
-    updateViewDateLabel();
-  }
-  function renderCalendarEmpty() {
-    if (!gridScroll) return;
-    gridScroll.querySelector(".calendar-empty")?.remove();
-    if (Object.keys(slots).length) return;
-    const box = document.createElement("div");
-    box.className = "calendar-empty";
-    const title = document.createElement("strong");
-    title.textContent = "La tua settimana, da comporre.";
-    const description = document.createElement("p");
-    description.textContent = "Crea una fascia da Discovery, carica il calendario di Rules.xlsx o importa un piano JSON. Le tue playlist appariranno qui.";
-    const link = document.createElement("a");
-    link.href = document.querySelector('.sisma-nav-link[href]')?.href || "/";
-    link.textContent = "Apri Discovery";
-    const load = document.createElement("button");
-    load.type = "button";
-    load.className = "btn";
-    load.textContent = "Carica calendario";
-    load.addEventListener("click", () => window.openCalendarDialog?.());
-    box.append(title, description, load, link);
-    gridScroll.appendChild(box);
-  }
-  function initCalendarView() {
-    const weekButton = document.getElementById("btnWeekView");
-    const overviewButton = document.getElementById("btnOverviewView");
-    function chooseView(overview) {
-      overviewMode = overview;
-      [[weekButton,!overview],[overviewButton,overview]].forEach(([button,active]) => {
-        if (!button) return;
-        button.classList.toggle("is-active", active);
-        button.setAttribute("aria-pressed", String(active));
-      });
-      fitCalendarView();
-    }
-    weekButton?.addEventListener("click", () => chooseView(false));
-    overviewButton?.addEventListener("click", () => chooseView(true));
-    document.getElementById("btnPrevView")?.addEventListener("click", () => gridScroll.scrollBy({left:-7*cssVarPx("--day-col-w",118),behavior:"auto"}));
-    document.getElementById("btnNextView")?.addEventListener("click", () => gridScroll.scrollBy({left:7*cssVarPx("--day-col-w",118),behavior:"auto"}));
-    if (typeof ResizeObserver !== "undefined") new ResizeObserver(fitCalendarView).observe(gridScroll);
-    else window.addEventListener("resize", fitCalendarView);
-    fitCalendarView();
-  }
-
-  // ---------------- Init ----------------
-  startDate = getStartOfWeekMonday(todayStart());
-  ensureGridSize();
-
+  // ---------------- Start ----------------
   load();
-
   if (!startDate) startDate = getStartOfWeekMonday(todayStart());
-
-  // import any draft coming from Discovery
+  rebuildGridStateFromSlots();
   consumePlannerDraftFromSession();
+  { // open on the current week, when the plan covers it
+    const c = [...Array(COLS).keys()].find((i) => computeDayISO(i) === fmtLocalISODate(todayStart()));
+    if (c != null && Object.values(slots).some((s) => isSlotOnDay(s, c))) week = Math.floor(c / 7);
+  }
 
-  rebuildEverything();
-  bindScrollSync();
-  initCandidatePoolEditMode();
-  initSlotPlaylistSort();
+  initWeekControls();
+  initSlotEditor();
+  initCandidates();
   initCalendarLoader();
-  initCalendarView();
+  render();
 
-  // events
-  if (slotColorEdit) slotColorEdit.addEventListener("input", onSlotEditorChange);
-
-  if (btnDeleteSlot) btnDeleteSlot.addEventListener("click", deleteSelectedSlot);
-
-  if (btnLoadPlan && fileLoadPlan) {
-    btnLoadPlan.addEventListener("click", () => fileLoadPlan.click());
-
-    fileLoadPlan.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0] || null;
-      await handleLoadPlanFile(file);
-
-      // reset value so same file can be selected again later
-      e.target.value = "";
-    });
-  }
-
-  if (btnDownloadTimetable) btnDownloadTimetable.addEventListener("click", exportTimetableJSON);
-  // if (btnCommitSpotify) btnCommitSpotify.addEventListener("click", commitSpotifyStub);
-
-  if (btnExportPlanning) {
-    btnExportPlanning.disabled = false;
-    btnExportPlanning.addEventListener("click", exportPlanningCsv);
-  }
-
-  if (btnClearPlan) btnClearPlan.addEventListener("click", clearAll);
-  if (btnPrevWindow) btnPrevWindow.addEventListener("click", () => shiftWindow(-7));
-  if (btnNextWindow) btnNextWindow.addEventListener("click", () => shiftWindow(+7));
-
-  [
-    candidateSearch,
-    candidateSort,
-    candidateBpmMin,
-    candidateBpmMax,
-    candidateEnergyMin,
-    candidateEnergyMax,
-    candidateMoodMin,
-    candidateMoodMax,
-    candidateDanceMin,
-    candidateDanceMax
-  ].forEach((el) => {
-    if (!el) return;
-    el.addEventListener("input", () => renderCandidateResults());
-    el.addEventListener("change", () => renderCandidateResults());
+  $("btnLoadCalendarEmpty").addEventListener("click", () => window.openCalendarDialog());
+  for (const id of ["btnLoadPlan", "btnLoadPlanEmpty"]) $(id).addEventListener("click", () => $("fileLoadPlan").click());
+  $("fileLoadPlan").addEventListener("change", async (e) => {
+    await handleLoadPlanFile(e.target.files?.[0]);
+    e.target.value = ""; // the same file can be chosen again
   });
-
-  if (btnResetCandidateFilters) {
-    btnResetCandidateFilters.addEventListener("click", () => {
-      if (candidateSearch) candidateSearch.value = "";
-      if (candidateSort) candidateSort.value = "match";
-
-      if (candidateBpmMin) candidateBpmMin.value = "";
-      if (candidateBpmMax) candidateBpmMax.value = "";
-
-      if (candidateEnergyMin) candidateEnergyMin.value = "";
-      if (candidateEnergyMax) candidateEnergyMax.value = "";
-
-      if (candidateMoodMin) candidateMoodMin.value = "";
-      if (candidateMoodMax) candidateMoodMax.value = "";
-
-      if (candidateDanceMin) candidateDanceMin.value = "";
-      if (candidateDanceMax) candidateDanceMax.value = "";
-
-      renderCandidateResults();
-    });
-  }
-
-  if (btnHideUsedTracks) {
-    btnHideUsedTracks.addEventListener("click", () => {
-      hideUsedCandidates = !hideUsedCandidates;
-      btnHideUsedTracks.textContent = hideUsedCandidates ? "Mostra usati" : "Nascondi usati";
-      renderCandidateResults();
-    });
-  }
+  $("btnDownloadTimetable").addEventListener("click", exportTimetableJSON);
+  $("btnExportPlanning").addEventListener("click", exportPlanningCsv);
+  $("btnDeleteSlot").addEventListener("click", deleteSelectedSlot);
+  $("btnRemoveTrack").addEventListener("click", removeTrack);
+  $("btnClearPlan").addEventListener("click", () => {
+    if (!confirm("Svuotare tutto il piano?\n\nSe ti serve ancora, annulla e usa prima “Salva JSON”.")) return;
+    slots = {};
+    closeCandidates();
+    localStorage.removeItem(LS_PLAN_KEY);
+    render();
+  });
+  $("flowSelect").addEventListener("change", (e) => {
+    const now = current();
+    if (!now) return;
+    setPlaylistSortMode(now.slot, now.dayISO, e.target.value);
+    reorderDay(now.slot, now.dayISO);
+    save();
+    render();
+  });
 })();
-

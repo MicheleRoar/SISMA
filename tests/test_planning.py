@@ -164,3 +164,41 @@ def test_presets_match_the_calendar():
     for preset, name in pairs.items():
         for key in ["flow"] + [f"{f}_{m}" for f in ("tempo", "energy", "danceability", "valence") for m in ("min", "max")]:
             assert PRESETS[preset][key] == slots[1, name][key], (preset, key)
+
+
+def test_italian_tracks_follow_the_flow_too(planner):
+    slot = _plan(planner, "Warm-up Daytime (Kitchen Prep)" if "Warm-up Daytime (Kitchen Prep)" in PRESETS else next(iter(PRESETS)),
+                 "11:00", "12:30", discovery={"italian_share": 0.5, "flow": "rise"})
+    for tracks in slot["playlistsByDay"].values():
+        assert any(t["italian"] for t in tracks) and all(t["bpm"] for t in tracks)
+        first = [i for i, t in enumerate(tracks) if t["italian"]]
+        assert first[0] < len(tracks) - len(first)  # not all queued at the end
+        bpm = [t["bpm"] for t in tracks]
+        assert sum(bpm[: len(bpm) // 2]) / (len(bpm) // 2) < sum(bpm[len(bpm) // 2:]) / (len(bpm) - len(bpm) // 2)
+
+
+def test_tracks_carry_their_length(planner):
+    slot = _plan(planner, next(iter(PRESETS)), "11:00", "12:00")
+    for tracks in slot["playlistsByDay"].values():
+        assert tracks and all(20 < t["seconds"] < 3600 for t in tracks)
+        assert sum(t["seconds"] for t in tracks) >= 3500
+
+
+def test_another_variation_plays_other_tracks_inside_the_same_limits(planner):
+    name = next(iter(PRESETS))
+    limits = {k: v for k, v in PRESETS[name].items() if v is not None}
+    rule = {"name": name, "start": "11:00", "end": "12:00", "weeks": 1, "weekdays": [1]}
+
+    def tracks(share=None, **kw):
+        plan = planner.prepare_plan(discovery_payload={"preset": name, **limits, "italian_share": share}, rule=rule, window_start_iso="2026-12-28", **kw)
+        return [t for day in next(iter(plan["slots"].values()))["playlistsByDay"].values() for t in day]
+
+    one, two = tracks(variation=1), tracks(variation=2)
+    ids = {t["track_id"] for t in one}
+    assert ids == {t["track_id"] for t in tracks(variation=1)}
+    assert len(ids & {t["track_id"] for t in two}) < 0.7 * len(two)
+    assert not ids & {t["track_id"] for t in tracks(variation=1, recent=ids)}  # the old plan comes last
+    for t in one + two:
+        assert float(limits["energy_min"]) - 1e-6 <= t["energy"] <= float(limits["energy_max"]) + 1e-6
+    italian = [{t["track_id"] for t in tracks(share=0.5, variation=v) if t["italian"]} for v in (1, 2)]
+    assert italian[0] and italian[0] != italian[1]

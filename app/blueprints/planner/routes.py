@@ -1,6 +1,7 @@
 # app/blueprints/planner/routes.py
 from __future__ import annotations
 
+import secrets
 from typing import Any, Dict, List, Set
 
 from flask import Blueprint, current_app, jsonify, render_template, request
@@ -274,7 +275,8 @@ def api_prepare_plan():
       k?: int,
       max_per_artist?: int,
       cooldown_days?: int,
-      window_start_iso?: "YYYY-MM-DD"   # optional
+      window_start_iso?: "YYYY-MM-DD",  # optional
+      recent?: [track ids]       # of the plan being replaced: used last
     }
 
     Returns:
@@ -312,6 +314,8 @@ def api_prepare_plan():
             cooldown_days=cooldown_days,
             window_start_iso=str(window_start_iso).strip() if window_start_iso else None,
             exclude_by_day=exclude_by_day,
+            recent=_as_set_str(payload.get("recent")),
+            variation=secrets.randbelow(1_000_000_000),  # other tracks every time
         )
 
         return jsonify({"ok": True, "plan": plan})

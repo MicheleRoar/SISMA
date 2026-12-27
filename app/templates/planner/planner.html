@@ -4,9 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>SISMA — Planner</title>
-
   <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/planner.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/sisma-ui.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/planner-sisma.css') }}">
 </head>
@@ -14,284 +12,200 @@
 <body class="sisma-app planner-page">
   {% set active_page = "planner" %}
   {% include "components/navigation.html" %}
-  <div class="wrap planner-wrap">
 
-    <header class="sisma-heading"><div class="sisma-topline"><span>WORKSPACE / <strong>PLANNER</strong></span></div><div class="sisma-heading-row"><div><h1>La settimana prende ritmo.</h1><p>Organizza il suono del tuo spazio, ora per ora.</p></div><div class="heading-actions"><button id="btnLoadCalendar" class="btn secondary" type="button">Carica calendario</button><button id="btnLoadPlan" class="btn secondary" type="button">Importa piano</button><input id="fileLoadPlan" type="file" accept="application/json" hidden><button id="btnCommitSpotify" class="btn" type="button">Esporta su Spotify</button></div></div></header>
+  <main class="planner" id="workspace">
+    <input id="fileLoadPlan" type="file" accept="application/json" hidden>
 
-    <dialog id="calendarDialog" class="calendar-dialog" aria-labelledby="calendarTitle">
-      <form method="dialog">
-        <h2 id="calendarTitle">Carica il calendario</h2>
-        <p>Crea le <span id="calendarCount">27</span> fasce di Rules.xlsx, dal lunedì alla domenica, ognuna con i suoi parametri e i suoi generi.</p>
-        <div class="calendar-fields">
-          <label>Da lunedì <input type="date" id="calendarStart" required></label>
-          <label>Settimane <select id="calendarWeeks"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+    <section class="empty-week" id="emptyWeek" hidden>
+      <svg viewBox="0 0 1100 220" role="img" aria-label="Una traccia piatta con un solo battito al centro">
+        <path class="grid-line" d="M0 110H1100M0 40H1100M0 180H1100"/>
+        <path class="beat" pathLength="1" d="M0 110H440l14-22 16 44 20-96 24 170 24-184 22 150 18-86 14 40 12-16H1100"/>
+      </svg>
+      <h1>La tua settimana, da comporre.</h1>
+      <p>Parti dal calendario pronto: 27 fasce, dal lunedì alla domenica. Oppure crea la prima fascia da Discovery.</p>
+      <div class="empty-actions">
+        <button type="button" class="btn" id="btnLoadCalendarEmpty">Carica calendario</button>
+        <a class="btn secondary" href="{{ url_for('discovery.index') }}">Apri Discovery</a>
+        <button type="button" class="quiet" id="btnLoadPlanEmpty">Importa piano</button>
+      </div>
+    </section>
+
+    <div class="plan" id="plan" hidden>
+      <header class="plan-head">
+        <div>
+          <h1>La settimana prende ritmo.</h1>
+          <p id="planSummary"></p>
         </div>
-        <p id="calendarWarning" class="calendar-warning" hidden>Il piano attuale verrà sostituito. Se ti serve, annulla e usa prima “Salva JSON”.</p>
-        <div id="calendarProgress" hidden><progress id="calendarBar" max="27" value="0"></progress><p id="calendarStatus" role="status"></p></div>
-        <div class="calendar-actions">
-          <button type="button" class="btn secondary" id="calendarCancel">Annulla</button>
-          <button type="button" class="btn" id="calendarGo">Crea il calendario</button>
+        <div class="plan-actions">
+          <button type="button" class="quiet" id="btnLoadCalendar">Carica calendario</button>
+          <a class="btn secondary" href="{{ url_for('discovery.index') }}">Nuova fascia</a>
+          <button type="button" class="btn secondary" id="btn_spotify_connect">Collega Spotify</button>
+          <button type="button" class="btn" id="btnCommitSpotify" disabled>Pubblica su Spotify</button>
         </div>
-      </form>
-    </dialog>
+      </header>
+      <div id="spotify_msg" class="plan-message" role="status" style="display:none"></div>
 
-    <main class="planner-workspace" id="workspace">
-
-      <!-- SIDEBAR -->
-      <aside class="planner-panel card">
-
-        <div class="panel-head"><div><h2>Fascia selezionata</h2><div class="panel-sub">Seleziona un blocco nel calendario</div></div></div>
-
-      <div class="planner-panel-scroll">
-
-
-                <section class="panel-section">
-
-          <div class="section-title">Dettagli fascia</div>
-
-          <div class="slot-header">
-            <div>
-              <div id="slotPeriod" class="slot-period">—</div>
-              <div id="slotTime" class="slot-time">—</div>
-            </div>
-
-            <button id="btnDeleteSlot" class="slot-delete-btn" type="button">
-              Elimina fascia
-            </button>
+      <section class="panel" id="weekCard" aria-label="La settimana">
+        <div class="week-bar">
+          <div class="week-dates">
+            <button type="button" class="round" id="btnPrevView" aria-label="Settimana precedente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+            <h2 id="viewDateLabel" aria-live="polite"></h2>
+            <button type="button" class="round" id="btnNextView" aria-label="Settimana successiva"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
           </div>
-
-          <div class="slot-duration">Durata fascia <span id="slotDuration">—</span></div>
-          <div class="slot-stats">
-
-            <div class="section-title small">Profilo sonoro</div>
-
-            <div class="stat-row stat-color">
-              <label for="slotColorEdit">Colore</label>
-              <div class="color-box">
-                <input id="slotColorEdit" type="color" value="#FFD403" />
-              </div>
+          <div class="week-switches">
+            <div class="switch" id="viewSwitch" role="group" aria-label="Periodo">
+              <button type="button" data-view="week" aria-pressed="true">Settimana</button>
+              <button type="button" data-view="overview" aria-pressed="false">4 settimane</button>
             </div>
-
-            <div class="stat-row stat-tracks">
-              <span>Brani</span>
-              <span id="slotTracks">—</span>
-            </div>
-
-            <div class="stat-row">
-              <span>Energia</span>
-              <span id="slotEnergy">—</span>
-            </div>
-
-            <div class="stat-row">
-              <span>Mood</span>
-              <span id="slotMood">—</span>
-            </div>
-
-            <div class="stat-row">
-              <span>Danceability</span>
-              <span id="slotDance">—</span>
-            </div>
-
-            <div class="stat-row stat-bpm">
-              <span>BPM</span>
-              <span id="slotBpm">—</span>
-            </div>
-
-          </div>
-
-          <div class="slot-genres">
-
-            <div class="section-title small">Generi prevalenti</div>
-
-            <ul id="slotGenres">
-              <li class="hint">—</li>
-            </ul>
-
-          </div>
-
-        </section>
-        
-        <section class="panel-section">
-          <div class="section-head-inline">
-            <div class="section-title">Brani della fascia</div>
-
-            <div class="playlist-toolbar">
-              <button id="btnSortSlotPlaylist" class="btn secondary btn-xs" type="button">
-                BPM <span id="slotSortIndicator" class="sort-indicator">▲</span>
-              </button>
-
-              <button id="btnEditSlotPlaylist" class="btn secondary btn-xs" type="button">Modifica</button>
-            </div>
-          </div>
-
-          <div id="slotPlaylistList" class="playlist-list">
-            <div class="hint">—</div>
-          </div>
-        </section>
-
-        <section class="panel-section publish-box">
-          <div class="section-title">Salva e pubblica</div>
-
-          <div class="spotify-status">
-            <span class="dot dot-off"></span>
-            <span class="muted">Spotify: non collegato</span>
-          </div>
-
-          <div class="publish-actions-grid">
-            <button id="btn_spotify_connect" class="btn spotify" type="button">
-              Collega Spotify
-            </button>
-
-
-
-            <button id="btnDownloadTimetable" class="btn secondary" type="button">
-              Salva JSON
-            </button>
-
-            <button id="btnExportPlanning" class="btn secondary" type="button" disabled>
-              Esporta planning CSV
-            </button>
-          </div>
-
-          <p id="spotify_msg" class="message" style="display:none;"></p>
-        </section>
-
-      </div>  
-
-      </aside>
-
-      <!-- CALENDAR: presentation controls never change the stored 28-day window. -->
-      <div class="calendar-column">
-        <div class="calendar-toolbar">
-          <div class="calendar-dates"><button id="btnPrevView" class="icon-button" type="button" aria-label="Settimana precedente">‹</button><span id="viewDateLabel" aria-live="polite"></span><button id="btnNextView" class="icon-button" type="button" aria-label="Settimana successiva">›</button></div>
-          <div class="calendar-view-switch" role="group" aria-label="Vista calendario"><button id="btnWeekView" type="button" aria-pressed="true" class="is-active">Settimana</button><button id="btnOverviewView" type="button" aria-pressed="false">4 settimane</button></div>
-          <a class="btn secondary" href="{{ url_for('discovery.index') }}">+ Nuova fascia</a>
-        </div>
-      <!-- CALENDAR -->
-      <section class="planner-calendar card">
-
-        <div class="cal-top">
-          <div class="cal-time-head">Ora</div>
-          <div class="cal-days-head-clip">
-            <div class="cal-days-head" id="daysHead"></div>
-          </div>
-        </div>
-
-        <div class="cal-body">
-          <div class="cal-time-col" id="timeCol"></div>
-
-          <!-- this is the only scroller -->
-          <div class="cal-grid-scroll" id="gridScroll">
-            <div class="cal-grid-wrap" id="daysGrid">
-              <!-- JS injects: (1) base cells layer, (2) blocks overlay layer -->
+            <div class="switch" id="metricSwitch" role="group" aria-label="Altezza dell'onda">
+              <span>Altezza dell'onda</span>
+              <button type="button" data-metric="energy">Energia</button>
+              <button type="button" data-metric="bpm">BPM</button>
+              <button type="button" data-metric="valence">Mood</button>
             </div>
           </div>
         </div>
-
+        <div class="week-scroll">
+          <div class="week-map">
+            <div class="hours" id="hours" aria-hidden="true"></div>
+            <div id="lanes"></div>
+          </div>
+        </div>
       </section>
 
-
-        <div class="calendar-footer"><span>Trascina per spostare · Seleziona per modificare</span><button id="btnClearPlan" class="text-button danger" type="button">Svuota piano</button></div>
-      </div>
-      <section id="candidatePoolPanel" class="candidate-pool-panel card is-hidden">
-        <div class="candidate-pool-head">
-          <div class="candidate-pool-head-left">
-            <h3 id="candidatePoolTitle">Seleziona una fascia per esplorare i candidati</h3>
+      <section class="panel slot" id="slotCard" aria-label="Fascia selezionata" hidden>
+        <div class="slot-side">
+          <div>
+            <p class="slot-when" id="slotWhen"></p>
+            <h2 id="slotName"></h2>
+            <p class="soft" id="slotCount"></p>
+            <p class="slot-missing" id="slotMissing" hidden></p>
           </div>
-
-          <div class="candidate-pool-head-actions">
-            <button id="btnResetCandidateFilters" class="btn secondary" type="button">Reset filtri</button>
-            <button id="btnHideUsedTracks" class="btn secondary" type="button">Nascondi usati</button>
+          <div class="gauges" id="slotGauges"></div>
+          <dl class="slot-facts">
+            <div><dt>Mood</dt><dd id="slotMood"></dd></div>
+            <div><dt>Danceability</dt><dd id="slotDance"></dd></div>
+            <div class="wide"><dt>Generi prevalenti</dt><dd id="slotGenres" class="text"></dd></div>
+          </dl>
+          <div class="slot-actions">
+            <button type="button" class="btn secondary" id="btnEditSlot">Modifica fascia</button>
+            <button type="button" class="quiet danger" id="btnDeleteSlot">Elimina</button>
           </div>
         </div>
 
-        <div class="candidate-pool-body">
-          <aside class="candidate-filters">
-            <div class="candidate-filter-group">
-              <label for="candidateSearch">Cerca</label>
-              <input id="candidateSearch" type="text" placeholder="Titolo, artista, genere…" />
+        <div class="slot-main">
+          <div class="score-head">
+            <h3 id="flowTitle"></h3>
+            <div class="score-legend">
+              <span><i class="key-energy"></i>Energia</span><span><i class="key-bpm"></i>BPM</span>
+              <label>Ordine <select id="flowSelect">
+                <option value="rise">Sale</option><option value="fall">Scende</option><option value="arc">Sale e poi scende</option><option value="random">Casuale</option>
+              </select></label>
             </div>
-
-            <div class="candidate-filter-group">
-              <label for="candidateSort">Ordina per</label>
-              <select id="candidateSort">
-                <option value="match">Affinità</option>
-                <option value="bpm">BPM</option>
-                <option value="energy">Energia</option>
-                <option value="mood">Mood</option>
-                <option value="danceability">Danceability</option>
-                <option value="popularity">Popolarità</option>
-              </select>
+          </div>
+          <div>
+            <div class="score" aria-hidden="true">
+              <div id="scoreBars"></div>
+              <svg viewBox="0 0 1000 190" preserveAspectRatio="none"><path id="scoreLine" vector-effect="non-scaling-stroke"/></svg>
             </div>
+            <div class="score-times" id="scoreTimes"></div>
+          </div>
 
-            <div class="candidate-filter-group candidate-range-group">
-              <label>BPM</label>
-              <div class="candidate-range-row">
-                <input id="candidateBpmMin" type="number" placeholder="min" />
-                <input id="candidateBpmMax" type="number" placeholder="max" />
+          <div class="track-now" id="trackNow">
+            <div class="track-what">
+              <a class="track-cover" id="trackCover" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"><svg id="trackNote" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></a>
+              <div><strong id="trackTitle"></strong><span id="trackSub"></span></div>
+            </div>
+            <div class="track-actions">
+              <button type="button" class="btn secondary" id="btnReplaceTrack">Sostituisci</button>
+              <button type="button" class="quiet" id="btnRemoveTrack">Togli</button>
+              <a class="quiet accent" id="trackSpotify" target="_blank" rel="noopener">Apri su Spotify</a>
+            </div>
+          </div>
+
+          <section class="candidates" id="candidatePoolPanel" aria-labelledby="candidatePoolTitle" hidden>
+            <div class="candidates-head">
+              <h3 id="candidatePoolTitle"></h3>
+              <button type="button" class="quiet" id="btnCloseCandidates">Chiudi</button>
+            </div>
+            <div class="candidates-tools">
+              <label>Cerca <input id="candidateSearch" type="search" placeholder="Titolo, artista o genere"></label>
+              <label>Ordina per <select id="candidateSort">
+                <option value="match">Affinità</option><option value="popularity">Popolarità</option><option value="bpm">BPM</option>
+                <option value="energy">Energia</option><option value="valence">Mood</option><option value="danceability">Danceability</option>
+              </select></label>
+            </div>
+            <details>
+              <summary>Altri filtri</summary>
+              <div class="candidates-ranges">
+                {% for label, key in [("BPM", "Bpm"), ("Energia %", "Energy"), ("Mood %", "Mood"), ("Danceability %", "Dance")] %}
+                <fieldset><legend>{{ label }}</legend><input id="candidate{{ key }}Min" type="number" placeholder="da" aria-label="{{ label }}, da"><input id="candidate{{ key }}Max" type="number" placeholder="a" aria-label="{{ label }}, a"></fieldset>
+                {% endfor %}
+                <button type="button" class="quiet" id="btnResetCandidateFilters">Azzera filtri</button>
               </div>
-            </div>
-
-            <div class="candidate-filter-group candidate-range-group">
-              <label>Energia</label>
-              <div class="candidate-range-row">
-                <input id="candidateEnergyMin" type="number" min="0" max="1" step="0.01" placeholder="min" />
-                <input id="candidateEnergyMax" type="number" min="0" max="1" step="0.01" placeholder="max" />
-              </div>
-            </div>
-
-            <div class="candidate-filter-group candidate-range-group">
-              <label>Mood</label>
-              <div class="candidate-range-row">
-                <input id="candidateMoodMin" type="number" min="0" max="1" step="0.01" placeholder="min" />
-                <input id="candidateMoodMax" type="number" min="0" max="1" step="0.01" placeholder="max" />
-              </div>
-            </div>
-
-            <div class="candidate-filter-group candidate-range-group">
-              <label>Danceability</label>
-              <div class="candidate-range-row">
-                <input id="candidateDanceMin" type="number" min="0" max="1" step="0.01" placeholder="min" />
-                <input id="candidateDanceMax" type="number" min="0" max="1" step="0.01" placeholder="max" />
-              </div>
-            </div>
-          </aside>
-
-          <div class="candidate-results">
-            <div class="candidate-results-toolbar">
-              <div id="candidateResultsCount" class="candidate-results-count">0 candidati</div>
-            </div>
-
-            <div class="candidate-results-table-wrap">
-              <table class="candidate-results-table">
-                <thead>
-                  <tr>
-                    <th>Titolo</th>
-                    <th>Artista</th>
-                    <th>BPM</th>
-                    <th>Match</th>
-                    <th>Energia</th>
-                    <th>Mood</th>
-                    <th>Dance</th>
-                    <th>Genere</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody id="candidateResultsBody">
-                  <tr class="candidate-empty-row">
-                    <td colspan="9">Nessuna fascia selezionata.</td>
-                  </tr>
-                </tbody>
+            </details>
+            <p class="soft" id="candidateResultsCount" role="status"></p>
+            <div class="candidates-list">
+              <table>
+                <thead><tr><th>Brano</th><th>BPM</th><th>Energia</th><th>Mood</th><th>Dance</th><th>Genere</th><th><span class="visually-hidden">Azione</span></th></tr></thead>
+                <tbody id="candidateResultsBody"></tbody>
               </table>
             </div>
+          </section>
+
+          <div>
+            <div class="track-list" id="trackList"></div>
+            <button type="button" class="quiet accent" id="btnAddTrack">+ Aggiungi un brano</button>
           </div>
         </div>
       </section>
 
-    </main>
-  </div>
+      <footer class="plan-foot">
+        <span>Ogni barra è un brano. Trascina una fascia lungo il giorno per cambiarle orario, su un altro giorno per spostarla.</span>
+        <div>
+          <button type="button" class="quiet" id="btnLoadPlan">Importa piano</button>
+          <button type="button" class="quiet" id="btnDownloadTimetable">Salva JSON</button>
+          <button type="button" class="quiet" id="btnExportPlanning">Esporta CSV</button>
+          <button type="button" class="quiet danger" id="btnClearPlan">Svuota piano</button>
+        </div>
+      </footer>
+    </div>
+  </main>
 
-    <script src="{{ url_for('static', filename='js/planner.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/spotify.js') }}"></script>
+  <dialog id="slotDialog" class="calendar-dialog" aria-labelledby="slotDialogTitle">
+    <form id="slotForm">
+      <h2 id="slotDialogTitle">Modifica fascia</h2>
+      <p>Vale per tutti i giorni in cui c'è questa fascia. I brani restano gli stessi.</p>
+      <div class="calendar-fields">
+        <label>Nome <input id="editName" type="text" maxlength="60" required></label>
+        <label>Orario <select id="editStart"></select></label>
+        <label>Colore <input id="editColor" type="color"></label>
+      </div>
+      <div class="calendar-actions">
+        <button type="button" class="btn secondary" id="editCancel">Annulla</button>
+        <button type="submit" class="btn">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="calendarDialog" class="calendar-dialog" aria-labelledby="calendarTitle">
+    <form method="dialog">
+      <h2 id="calendarTitle">Carica il calendario</h2>
+      <p>Crea le <span id="calendarCount">27</span> fasce di Rules.xlsx, dal lunedì alla domenica, ognuna con i suoi parametri e i suoi generi.</p>
+      <div class="calendar-fields">
+        <label>Da lunedì <input type="date" id="calendarStart" required></label>
+        <label>Settimane <select id="calendarWeeks"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+      </div>
+      <p id="calendarWarning" class="calendar-warning" hidden>Il piano attuale verrà sostituito. Se ti serve, annulla e usa prima “Salva JSON”.</p>
+      <div id="calendarProgress" hidden><progress id="calendarBar" max="27" value="0"></progress><p id="calendarStatus" role="status"></p></div>
+      <div class="calendar-actions">
+        <button type="button" class="btn secondary" id="calendarCancel">Annulla</button>
+        <button type="button" class="btn" id="calendarGo">Crea il calendario</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="{{ url_for('static', filename='js/planner.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/spotify.js') }}"></script>
 </body>
 </html>

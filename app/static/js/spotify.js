@@ -406,14 +406,14 @@
 
       for (let c = 0; c < 28; c++) { // the 4 weeks of the calendar
         const weekIndex = Math.floor(c / 7) + 1;
-        if (weekIndex > weeks) continue;
-
         const d = new Date(startDate);
         d.setDate(startDate.getDate() + c);
-
-        if (!weekdays.has(d.getDay())) continue;
-
         const dayISO = fmtLocalISODate(d);
+
+        // Same rule as isSlotOnDay in planner.js
+        if ((slot.hiddenDays || []).includes(dayISO)) continue;
+        if (!(slot.extraDays || []).includes(dayISO) && (weekIndex > weeks || !weekdays.has(d.getDay()))) continue;
+
         const tracks = getEnabledPlaylist(slot, dayISO);
         const trackIds = tracks.map(getTrackId).filter(Boolean);
 

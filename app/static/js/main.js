@@ -1949,6 +1949,7 @@ function hideLoader() {
 
   function buildTargetUrl() {
     const params = new URLSearchParams(new FormData(form));
+    params.set("seed", Math.floor(Math.random() * 1e9)); // other tracks every time
 
     const rawAction = form.getAttribute("action") || window.location.pathname;
     const [basePath, hashPart] = rawAction.split("#");
@@ -1965,17 +1966,7 @@ function hideLoader() {
     if (btn) btn.disabled = true;
 
     e.preventDefault();
-    let targetUrl = buildTargetUrl();
-    const currentUrl = window.location.pathname + window.location.search + window.location.hash;
-
-    // stesso URL finale = alcuni browser non rifanno bene il lifecycle della pagina
-    if (targetUrl === currentUrl) {
-      const bust = `_ts=${Date.now()}`;
-      const [urlNoHash, hash = ""] = targetUrl.split("#");
-      const sep = urlNoHash.includes("?") ? "&" : "?";
-
-      targetUrl = `${urlNoHash}${sep}${bust}${hash ? "#" + hash : ""}`;
-    }
+    const targetUrl = buildTargetUrl();
 
     // A browser can freeze the loader as soon as it starts to leave the page, so wait
     // here first. The page is then opened from the browser cache (see generate()).

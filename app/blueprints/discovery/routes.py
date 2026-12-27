@@ -476,6 +476,15 @@ def _artist_notices(recommender, artists, results, ranges, *, allow_explicit, ex
     return notices
 
 
+def _seed_from_url(value) -> int:
+    """The page sends a new one at every "Genera". It stays in the address, so going back
+    or returning from the Spotify login shows the same playlist."""
+    try:
+        return abs(int(value or 0)) % 2_000_000_000
+    except ValueError:
+        return 0
+
+
 def _genres_of_artists(recommender, artists, top_n: int = 25) -> List[str]:
     rows = [recommender._indices_by_artist_contains(a) for a in artists]
     lists = recommender.df["genres_list"].iloc[[i for r in rows for i in r]]
@@ -537,6 +546,7 @@ def _keep_page_for_loader(response):
 
 @bp.route("/generate", methods=["GET"])
 def generate():
+    seed = _seed_from_url(request.args.get("seed"))
     recommender = current_app.config["RECOMMENDER"]
     store = current_app.config["DATASTORE"]
     preset = (request.args.get("preset") or "").strip()
@@ -762,7 +772,7 @@ def generate():
             allow_explicit=allow_explicit,
             exclude_track_ids={track_id},
             shuffle_within_top=True,
-            random_state=42,
+            random_state=seed + 42,
             dontcare=dontcare,
             popularity_tier=similarity_popularity_tier,
             popularity_genres=similarity_base_genres,
@@ -803,7 +813,7 @@ def generate():
                 dontcare=dontcare,
                 weight_overrides=None,
                 shuffle_within_top=True,
-                random_state=123,
+                random_state=seed + 123,
                 include_keywords=keywords,
                 exclude_keywords=exclude_keywords,
             )
@@ -854,7 +864,7 @@ def generate():
             allow_explicit=allow_explicit,
             exclude_track_ids={track_id},
             shuffle_within_top=True,
-            random_state=41,
+            random_state=seed + 41,
             dontcare=dontcare,
             popularity_tier="",
             popularity_genres=[],
@@ -892,7 +902,7 @@ def generate():
                 dontcare=dontcare,
                 weight_overrides=None,
                 shuffle_within_top=True,
-                random_state=42,
+                random_state=seed + 42,
                 include_keywords=keywords,
                 exclude_keywords=exclude_keywords,
             )
@@ -925,7 +935,7 @@ def generate():
                 allow_explicit=allow_explicit,
                 dontcare=dontcare,
                 shuffle_within_top=True,
-                random_state=45,
+                random_state=seed + 45,
                 include_keywords=keywords,
                 exclude_keywords=exclude_keywords,
             )
@@ -970,7 +980,7 @@ def generate():
                         dontcare=dontcare,
                         weight_overrides=None,
                         shuffle_within_top=True,
-                        random_state=44,
+                        random_state=seed + 44,
                         include_keywords=keywords,
                         exclude_keywords=exclude_keywords,
                     )
@@ -1101,7 +1111,7 @@ def generate():
         allow_explicit=allow_explicit,
         exclude_track_ids=set(),
         shuffle_within_top=True,
-        random_state=42,
+        random_state=seed + 42,
         dontcare=dontcare,
         popularity_tier=tier,
         popularity_genres=genres_list,
@@ -1147,7 +1157,7 @@ def generate():
             dontcare=dontcare,
             weight_overrides=None,
             shuffle_within_top=True,
-            random_state=123,
+            random_state=seed + 123,
             include_keywords=keywords,
             exclude_keywords=exclude_keywords,
         )
@@ -1202,7 +1212,7 @@ def generate():
         allow_explicit=allow_explicit,
         exclude_track_ids=set(),
         shuffle_within_top=True,
-        random_state=41,
+        random_state=seed + 41,
         dontcare=dontcare,
         popularity_tier="",
         popularity_genres=[],
@@ -1251,7 +1261,7 @@ def generate():
                 allow_explicit=allow_explicit,
                 exclude_track_ids=set(),
                 shuffle_within_top=True,
-                random_state=42,
+                random_state=seed + 42,
                 dontcare=dontcare,
                 popularity_tier=tier,
             )["_row_idx"].to_numpy()
@@ -1274,7 +1284,7 @@ def generate():
                 dontcare=dontcare,
                 weight_overrides=None,
                 shuffle_within_top=True,
-                random_state=40 + cap,
+                random_state=seed + 40 + cap,
                 include_keywords=keywords,
                 exclude_keywords=exclude_keywords,
             )
@@ -1315,7 +1325,7 @@ def generate():
                 dontcare=dontcare,
                 weight_overrides=None,
                 shuffle_within_top=True,
-                random_state=42,
+                random_state=seed + 42,
                 include_keywords=keywords,
                 exclude_keywords=exclude_keywords,
             )
@@ -1353,7 +1363,7 @@ def generate():
             allow_explicit=allow_explicit,
             dontcare=dontcare,
             shuffle_within_top=True,
-            random_state=45,
+            random_state=seed + 45,
             include_keywords=keywords,
             exclude_keywords=exclude_keywords,
         )
@@ -1399,7 +1409,7 @@ def generate():
                     dontcare=dontcare,
                     weight_overrides=None,
                     shuffle_within_top=True,
-                    random_state=44,
+                    random_state=seed + 44,
                     include_keywords=keywords,
                     exclude_keywords=exclude_keywords,
                 )
@@ -1432,7 +1442,7 @@ def generate():
             dontcare=dontcare,
             weight_overrides=None,
             shuffle_within_top=True,
-            random_state=45,
+            random_state=seed + 45,
             include_keywords=keywords,
             exclude_keywords=exclude_keywords,
         )

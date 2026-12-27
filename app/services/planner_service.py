@@ -40,6 +40,12 @@ def _stable_int_seed(*parts: str, mod: int = 2_147_483_647) -> int:
     return int(h[:12], 16) % mod
 
 
+def _draw(popularity: pd.Series, seed: int) -> np.ndarray:
+    """Random order (lowest first) where known tracks are likelier to come early."""
+    weight = (popularity.to_numpy(dtype=float) + 5) ** 2
+    return np.random.default_rng(seed).exponential(size=len(weight)) / weight
+
+
 def _as_bool(v: Any, default: bool = False) -> bool:
     if v is None:
         return bool(default)
@@ -161,10 +167,11 @@ def _compute_day_isos(window_start: date, weeks: int, weekdays: List[int], cols:
     return day_isos
 
 
-def _df_to_tracks_payload(df: pd.DataFrame) -> List[Dict[str, Any]]:
+def _df_to_tracks_payload(df: pd.DataFrame, minutes: pd.Series) -> List[Dict[str, Any]]:
     """
     Frontend-friendly payload for planner slots.
     Includes summary-friendly audio features.
+    minutes: length of each track, by track_id.
     """
     if df is None or df.empty:
         return []
@@ -192,6 +199,7 @@ def _df_to_tracks_payload(df: pd.DataFrame) -> List[Dict[str, Any]]:
             "energy": None if pd.isna(energy_val) else float(energy_val),
             "valence": None if pd.isna(valence_val) else float(valence_val),
             "danceability": None if pd.isna(danceability_val) else float(danceability_val),
+            "seconds": round(60 * float(minutes.get(r.get("track_id"), TYPICAL_MINUTES))),
         })
     return out
 
@@ -761,7 +769,9 @@ class PlannerService:
         df["popularity"] = pd.to_numeric(df.get("popularity", 0), errors="coerce").fillna(0.0)
 
         # Keep match first, popularity second.
-        if "plays" in df.columns:
+        if "luck" in df.columns:
+            df = df.sort_values(["plays", "luck"], kind="stable").reset_index(drop=True)
+        elif "plays" in df.columns:
             df = df.sort_values(["plays", "match", "popularity"], ascending=[True, False, False]).reset_index(drop=True)
         else:
             df = df.sort_values(["match", "popularity"], ascending=[False, False]).reset_index(drop=True)
@@ -933,7 +943,7 @@ class PlannerService:
                 # Enough music to cover the slot, by the real length of the tracks
                 played = day_df["track_id"].map(self._minutes).cumsum()
                 day_df = day_df.iloc[:int((played < minutes).sum()) + 1]
-            out[day_iso] = _df_to_tracks_payload(order_playlist(day_df, flow))
+            out[day_iso] = _df_to_tracks_payload(order_playlist(day_df, flow), self._minutes)
 
         return out
 
@@ -948,6 +958,8 @@ class PlannerService:
         req: PlannerRequest,
         exclude_track_ids: Set[str],
         exclude_by_day: Optional[Dict[str, Set[str]]],
+        plays: Counter,
+        variation: Optional[int] = None,
     ) -> pd.DataFrame:
         """Italian tracks for this slot: inside the limits first, then the closest ones."""
         df = self.rec.df
@@ -963,11 +975,15 @@ class PlannerService:
         pool["track_genre"] = [", ".join(g[:2]) for g in pool["genres_list"]]
         pool["artists"] = pool["artists"].map(normalize_artists_field)
         pool["match"] = (100 - 200 * excess).round(1)
-        plays = Counter(t for ids in (exclude_by_day or {}).values() for t in ids)
+        pool["bpm"] = pd.to_numeric(pool["tempo"], errors="coerce").round()  # as the other pools: the order needs it
         pool["plays"] = pool["track_id"].map(plays).fillna(0)
         pool["step"] = np.ceil(excess / 0.05)  # equally close, within 5 points
         pool = pool[~pool["track_id"].isin(exclude_track_ids)]
-        return pool.sort_values(["step", "plays", "popularity"], ascending=[True, True, False]).reset_index(drop=True)
+        pool["luck"] = -pool["popularity"].astype(float)
+        if variation is not None:
+            inside = pool["step"] == 0
+            pool.loc[inside, "luck"] = _draw(pool.loc[inside, "popularity"], variation + 1)
+        return pool.sort_values(["step", "plays", "luck"], kind="stable").reset_index(drop=True)
 
     def _distribute_with_italian_share(
         self,
@@ -1033,7 +1049,7 @@ class PlannerService:
 
         out: Dict[str, List[Dict[str, Any]]] = {}
         for day_iso in day_isos:
-            tracks = _df_to_tracks_payload(order_playlist(pd.DataFrame(days[day_iso]["tracks"]), flow))
+            tracks = _df_to_tracks_payload(order_playlist(pd.DataFrame(days[day_iso]["tracks"]), flow), self._minutes)
             for track in tracks:
                 track["italian"] = track["track_id"] in italian_ids
             out[day_iso] = tracks
@@ -1095,7 +1111,7 @@ class PlannerService:
             }
 
         candidate_df = master_pool.head(int(k)).copy()
-        tracks = _df_to_tracks_payload(candidate_df)
+        tracks = _df_to_tracks_payload(candidate_df, self._minutes)
 
         report: Dict[str, Any] = {
             "day": str(day_iso),
@@ -1136,9 +1152,14 @@ class PlannerService:
         slot_id: str = "slot",
         minutes: Optional[int] = None,
         exclude_by_day: Optional[Dict[str, Set[str]]] = None,
+        recent: Optional[Set[str]] = None,
+        variation: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Generate playlists for multiple days for a single slot.
+
+        recent: tracks of the plan being replaced, used only when the others are over.
+        variation: another number, other tracks. None: always the same, best match first.
 
         New behavior:
           - build ONE global master pool
@@ -1153,7 +1174,7 @@ class PlannerService:
         req = self._parse_discovery_payload(discovery_payload)
 
         # Tracks of other slots can sit in this pool too: ask for as many more
-        busy = set().union(*(exclude_by_day or {}).values())
+        busy = set().union(recent or (), *(exclude_by_day or {}).values())
         total_needed = len(day_isos) * int(k)
         rs = _stable_int_seed(str(seed), slot_id, "master_pool")
 
@@ -1164,11 +1185,19 @@ class PlannerService:
             exclude_track_ids=exclude_track_ids_global,
         )
 
-        # Within a level, tracks that never play in the other slots of the plan come first
+        # Within a level, tracks that never play in the other slots of the plan come first,
+        # then they are drawn. Outside the limits (2 and 4) the closest still come first.
+        plays = Counter(t for ids in (exclude_by_day or {}).values() for t in ids)
+        plays.update(recent or ())
         if master_pool is not None and not master_pool.empty:
-            plays = Counter(t for ids in (exclude_by_day or {}).values() for t in ids)
             master_pool["plays"] = master_pool["track_id"].map(plays).fillna(0)
-            master_pool = master_pool.sort_values(["level", "plays"], kind="stable").reset_index(drop=True)
+            keys = ["level", "plays"]
+            if variation is not None:
+                inside = master_pool["level"].isin([0, 1, 3])
+                master_pool["luck"] = -master_pool["match"].astype(float)
+                master_pool.loc[inside, "luck"] = _draw(master_pool.loc[inside, "popularity"], variation)
+                keys.append("luck")
+            master_pool = master_pool.sort_values(keys, kind="stable").reset_index(drop=True)
 
         preset = PRESETS.get(str(discovery_payload.get("preset") or discovery_payload.get("preset_name") or "").strip())
         flow = normalize_flow(discovery_payload.get("flow"), preset)
@@ -1177,7 +1206,7 @@ class PlannerService:
         if share:
             playlists_by_day = self._distribute_with_italian_share(
                 master_pool,
-                self._italian_pool(req, exclude_track_ids_global, exclude_by_day),
+                self._italian_pool(req, exclude_track_ids_global, exclude_by_day, plays, variation),
                 share=share,
                 classic_share=classic,
                 day_isos=day_isos,
@@ -1276,8 +1305,11 @@ class PlannerService:
         cooldown_days: int = 2,
         window_start_iso: Optional[str] = None,
         exclude_by_day: Optional[Dict[str, Set[str]]] = None,
+        recent: Optional[Set[str]] = None,
+        variation: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
+        recent, variation: see generate_for_discovery_payload.
         exclude_by_day: {"YYYY-MM-DD": track ids of the other slots of that day}
 
         Build a complete planner slot package for the frontend.
@@ -1366,6 +1398,8 @@ class PlannerService:
             exclude_track_ids_global=set(),
             minutes=slot_minutes if slot_minutes > 0 else None,
             exclude_by_day=exclude_by_day,
+            recent=recent,
+            variation=variation,
             seed=_stable_int_seed("plan", rule_id, startDateISO),
             slot_id=rule_id,
         )

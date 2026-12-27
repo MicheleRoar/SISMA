@@ -55,6 +55,16 @@
     return out;
   }
 
+  // The slots about to be replaced: their tracks are used only if the others are over
+  function replacedTracks(start, end) {
+    try {
+      const plan = JSON.parse(localStorage.getItem("sisma_planner_plan_v1") || "null");
+      const close = end === "00:00" ? "24:00" : end;
+      return Object.values(plan?.slots || {}).filter((s) => s && s.start < close && s.end > start)
+        .flatMap((s) => Object.values(s.playlistsByDay || {}).flat()).map((t) => t?.track_id).filter(Boolean);
+    } catch { return []; }
+  }
+
   function setBusy(on) {
     btn.disabled = on;
     btn.textContent = on ? "Creo le playlist…" : "Aggiungi al Planner";
@@ -119,6 +129,7 @@
         cooldown_days: 2,
         window_start_iso: windowStartISO || null,
         exclude_by_day: busyTracksByDay(start, end),
+        recent: replacedTracks(start, end),
       };
 
       const res = await fetch("/planner/api/prepare_plan", {

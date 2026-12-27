@@ -49,3 +49,16 @@ def test_chosen_artists_never_break_the_limits(app, genres):
     assert "Nessun brano di Coldplay" in client.get("/generate", query_string=args).get_data(as_text=True)
     page = client.get("/generate", query_string={"artists": "<b>Nessuno</b>"}).get_data(as_text=True)
     assert "&lt;b&gt;Nessuno&lt;/b&gt; non è nel catalogo" in page and page.count("data-cover=") == 50
+
+
+def test_every_generation_is_different_but_repeatable(app):
+    if len(app.config["DATASTORE"].df_clean) < 5000:
+        pytest.skip("dataset too small")
+
+    def ids(seed):
+        rows = app.test_client().get("/generate", query_string={"format": "json", "genres": "rock", "seed": seed}).json
+        return [r["track_id"] for r in rows]
+
+    assert ids(1) == ids(1)
+    assert len(set(ids(1)) & set(ids(2))) < 35
+    assert ids("x") == ids("")  # a wrong address is not an error
