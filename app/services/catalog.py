@@ -19,6 +19,10 @@ from .extensions import TRACK_COLUMNS
 from .genre_builder import parse_list
 
 
+# Genres written by hand for artists that Spotify has not classified yet. Same columns as artists.csv.
+HAND_GENRES_CSV = Path(__file__).with_name("artist_genres.csv")
+
+
 class CatalogError(RuntimeError):
     pass
 
@@ -85,7 +89,7 @@ class Catalog:
         out: Dict[str, dict] = {}
         with self._connect() as con:
             con.register("wanted", pd.DataFrame({"id": ids}))
-            for path in (self.artists_csv, self.archive_artists_csv):
+            for path in (HAND_GENRES_CSV, self.artists_csv, self.archive_artists_csv):
                 rows = con.execute(
                     "SELECT id, name, try_cast(followers AS DOUBLE), try_cast(popularity AS INTEGER), genres "
                     f"FROM {_artists_csv(path)} SEMI JOIN wanted USING (id)"
@@ -103,7 +107,7 @@ class Catalog:
 
     def _artist_ids_for_genres(self, con, genres: List[str]) -> List[str]:
         ids = set()
-        for path in (self.artists_csv, self.archive_artists_csv):
+        for path in (HAND_GENRES_CSV, self.artists_csv, self.archive_artists_csv):
             # Genres are stored as a python-repr list, so match whole quoted tokens.
             cond = " OR ".join(["contains(genres, ?) OR contains(genres, ?)"] * len(genres))
             params = [p for g in genres for p in (f"'{g}'", f'"{g}"')]
@@ -118,7 +122,8 @@ class Catalog:
         params = [p for g in genres for p in (f"'{g}'", f'"{g}"')]
         archive, catalog = _artists_csv(self.archive_artists_csv), _artists_csv(self.artists_csv)
         with self._connect() as con:
-            rows = con.execute(f"SELECT id, genres FROM {archive} WHERE {cond}", params).fetchall()
+            rows = con.execute(f"SELECT id, genres FROM {_artists_csv(HAND_GENRES_CSV)} WHERE {cond}", params).fetchall()
+            rows += con.execute(f"SELECT id, genres FROM {archive} WHERE {cond}", params).fetchall()
             rows += con.execute(
                 f"""SELECT id, genres FROM {catalog} WHERE ({cond})
                     AND id NOT IN (SELECT id FROM {archive} WHERE id IS NOT NULL AND genres <> '[]')""", params).fetchall()

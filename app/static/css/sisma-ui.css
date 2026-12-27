@@ -133,6 +133,7 @@ html[data-theme="sisma"] body {font-size:16px;line-height:1.45;background:var(--
 
 .discovery-page .results {margin-top:18px;padding:24px;scroll-margin-top:18px}
 .discovery-page .results .message {margin:0 0 14px;color:var(--muted);font-size:.875rem;text-align:left}
+.discovery-page .notice {margin:0 0 12px;padding:10px 14px;border:1px solid var(--accent);border-radius:10px;font-size:.875rem}
 .results-head h2 {margin:0;font-size:1.5rem;letter-spacing:-.03em}
 .results-stats {margin:6px 0 0;color:var(--muted);font-variant-numeric:tabular-nums}
 .flow-chart {margin:20px 0 22px}
@@ -154,6 +155,13 @@ html[data-theme="sisma"] body {font-size:16px;line-height:1.45;background:var(--
 .discovery-page .song-table th:nth-child(3),.discovery-page .song-table th:nth-child(4) {width:26%}
 .discovery-page .song-table th:nth-child(5),.discovery-page .song-table th:nth-child(6) {width:84px}
 .discovery-page .song-table td:nth-child(n+5) {font-variant-numeric:tabular-nums}
+.cell-song {display:flex;align-items:center;gap:12px}
+.cell-song > span {min-width:0;overflow:hidden;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.cover {flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:4px;overflow:hidden;background:var(--line);color:var(--muted)}
+.cover svg {width:20px;height:20px}
+.cover img {display:block;width:100%;height:100%;object-fit:contain}
+.cover:focus-visible {outline:2px solid var(--accent,#d9ff65);outline-offset:2px}
+.covers-credit {margin:10px 0 0;color:var(--muted);font-size:.8125rem}
 .cell-title {font-weight:650}.discovery-page .cell-text {color:var(--muted)}
 .discovery-page .song-table tr:has(.include-track:not(:checked)) td:not(:first-child) {opacity:.4}
 .discovery-page .spotify-name-input {color:var(--text);background:var(--panel);border-color:var(--line);min-height:42px;flex:1;max-width:420px}
@@ -245,3 +253,4 @@ html[data-theme="sisma"] body {font-size:16px;line-height:1.45;background:var(--
 .discovery-page .form input[type="time"] {border:1px solid var(--line);border-radius:10px;padding:0 12px;min-height:40px;color:var(--text)}
 @media(max-width:440px) {.pill {padding:7px 8px;font-size:.75rem}}
 .discovery-page .chips:empty {display:none!important}
+@media (max-width:760px) {.discovery-page .song-table {min-width:860px}}

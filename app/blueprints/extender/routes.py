@@ -4,7 +4,7 @@ from __future__ import annotations
 from flask import Blueprint, current_app, jsonify, render_template, request
 
 from app.services import exportify
-from app.services.extensions import active_batch_ids, list_batches, set_batch_active
+from app.services.extensions import delete_batch, list_batches, rename_batch, set_batch_active
 from app.services.jobs import JobBusy
 from app.services.slot_profiles import slot_profiles, tracks_in_dataset
 from app.services.spotify_client import SpotifyClient, SpotifyError, parse_playlist_id
@@ -38,12 +38,21 @@ def _str_list(value) -> list:
 
 
 def _batches_payload() -> dict:
-    ext_dir = _service().ext_dir
+    """The extensions still on their own: those inside the clean dataset are not listed."""
+    store, clean = current_app.config["DATASTORE"], current_app.config["DATASTORE"].clean_copy
+    batches = [b for b in list_batches(_service().ext_dir) if not clean or b["id"] not in clean.merged]
     return {
-        "batches": list_batches(ext_dir)[::-1],
-        "needs_reload": active_batch_ids(ext_dir) != current_app.config["DATASTORE"].extension_ids,
-        "dataset_tracks": len(current_app.config["DATASTORE"].get_df()),
+        "batches": batches[::-1],
+        "needs_reload": [b["id"] for b in batches if b.get("active")] != store.extension_ids,
+        "dataset_tracks": len(store.get_df()),
+        "clean": clean and {"tracks": clean.info["tracks"], "created_at": clean.info["created_at"], "extensions": len(clean.merged)},
     }
+
+
+def _own_batch(batch_id: str) -> None:
+    """KeyError unless it is one of the listed extensions."""
+    if batch_id not in {b["id"] for b in _batches_payload()["batches"]}:
+        raise KeyError(batch_id)
 
 
 @bp.get("/")
@@ -198,15 +207,60 @@ def api_batches():
 
 
 @bp.post("/api/batches/<batch_id>")
-def api_batch_toggle(batch_id: str):
-    active = (request.get_json(silent=True) or {}).get("active")
-    if not isinstance(active, bool):
+def api_batch_change(batch_id: str):
+    """{"active": bool} and/or {"name": str}"""
+    payload = request.get_json(silent=True) or {}
+    active, name = payload.get("active"), payload.get("name")
+    if name is not None:
+        name = " ".join(str(name).split())[:80]
+        if not name:
+            return _error("Scrivi un nome.")
+    elif not isinstance(active, bool):
         return _error("Valore 'active' mancante.")
     try:
-        set_batch_active(_service().ext_dir, batch_id, active)
+        _own_batch(batch_id)
+        if name is not None:
+            rename_batch(_service().ext_dir, batch_id, name)
+        if isinstance(active, bool):
+            set_batch_active(_service().ext_dir, batch_id, active)
     except KeyError:
         return _error("Estensione non trovata.", 404)
     return jsonify({"ok": True, **_batches_payload()})
+
+
+@bp.post("/api/batches/<batch_id>/delete")
+def api_batch_delete(batch_id: str):
+    if _jobs().running():
+        return _error("C'è già un'operazione in corso: attendi che finisca.", 409)
+    try:
+        _own_batch(batch_id)
+        delete_batch(_service().ext_dir, batch_id)
+    except KeyError:
+        return _error("Estensione non trovata.", 404)
+    return jsonify({"ok": True, **_batches_payload()})
+
+
+@bp.post("/api/batches/<batch_id>/merge")
+def api_batch_merge(batch_id: str):
+    """Into the clean dataset, which is rebuilt: the extension then leaves the list."""
+    from app import DATA_DIR, load_core_services
+    from app.services.clean_dataset import build
+
+    app, clean = current_app._get_current_object(), current_app.config["DATASTORE"].clean_copy
+    if clean is None:
+        return _error("Il dataset pulito non c'è ancora: crealo con python scripts/build_clean_dataset.py e riavvia SISMA.", 409)
+    try:
+        _own_batch(batch_id)
+    except KeyError:
+        return _error("Estensione non trovata.", 404)
+
+    def run(progress):
+        progress("Unisco l'estensione al dataset pulito: circa un minuto…")
+        build(DATA_DIR, {*clean.merged, batch_id})
+        progress("Ricarico il dataset…")
+        load_core_services(app)
+
+    return _start(run)
 
 
 @bp.post("/api/reload")

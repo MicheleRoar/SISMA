@@ -6,7 +6,7 @@ from flask import Blueprint, Response, current_app, jsonify, render_template, re
 from app.services.presets import PRESETS
 from app.services.visualize_service import service_for
 
-bp = Blueprint("visualize", __name__, url_prefix="/visualize")
+bp = Blueprint("visualize", __name__, url_prefix="/visualizer")
 
 
 @bp.get("/")

@@ -697,6 +697,16 @@ class PlaylistRecommender:
 
         return idx[mask]
 
+    def drop_artists_outside(self, idx: np.ndarray, artists: Optional[List[str]], ranges: Optional[dict]) -> np.ndarray:
+        """idx without the tracks of the chosen artists that are outside the limits:
+        an artist is a preference, the limits are what the slot must sound like."""
+        idx = np.asarray(idx, dtype=np.int64)
+        limits = self._normalize_ranges(ranges or {})
+        if not artists or not limits or not idx.size:
+            return idx
+        theirs = np.isin(idx, np.concatenate([self._indices_by_artist_contains(a) for a in artists]))
+        return idx[~theirs | np.isin(idx, self._filter_by_ranges(idx, limits))]
+
     def _make_finite_bounds(self, f: str, mn: Optional[float], mx: Optional[float]) -> Tuple[float, float]:
         col = f if f in self.df.columns else None
         if col is None:

@@ -17,9 +17,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Iterable, List, Optional, Tuple
 
 import pandas as pd
 
@@ -92,25 +93,50 @@ def write_batch(ext_dir: Path, tracks: pd.DataFrame, artists: pd.DataFrame, sour
     return {**meta, "id": batch_id}
 
 
-def set_batch_active(ext_dir: Path, batch_id: str, active: bool) -> dict:
+def _batch_dir(ext_dir: Path, batch_id: str) -> Path:
     batch_dir = Path(ext_dir) / batch_id
     if not _BATCH_ID.match(batch_id) or not (batch_dir / "meta.json").is_file():
         raise KeyError(batch_id)
-    meta = json.loads((batch_dir / "meta.json").read_text(encoding="utf-8"))
-    meta["active"] = bool(active)
+    return batch_dir
+
+
+def _update_meta(ext_dir: Path, batch_id: str, **changes) -> dict:
+    batch_dir = _batch_dir(ext_dir, batch_id)
+    meta = {**json.loads((batch_dir / "meta.json").read_text(encoding="utf-8")), **changes}
     _write_meta(batch_dir, meta)
     return {**meta, "id": batch_id}
+
+
+def set_batch_active(ext_dir: Path, batch_id: str, active: bool) -> dict:
+    return _update_meta(ext_dir, batch_id, active=bool(active))
+
+
+def rename_batch(ext_dir: Path, batch_id: str, name: str) -> dict:
+    """A name to show. "source" stays: it says which batches go through the venue filter."""
+    return _update_meta(ext_dir, batch_id, name=name)
+
+
+def delete_batch(ext_dir: Path, batch_id: str) -> None:
+    """For good. The rename first: a crash half way leaves only an ignored .tmp dir."""
+    batch_dir = _batch_dir(ext_dir, batch_id)
+    gone = batch_dir.with_name(f".tmp-deleted-{batch_id}")
+    os.rename(batch_dir, gone)
+    shutil.rmtree(gone)
 
 
 def active_batch_ids(ext_dir: Path) -> List[str]:
     return [b["id"] for b in list_batches(ext_dir) if b.get("active")]
 
 
-def load_active(ext_dir: Optional[Path]) -> Tuple[pd.DataFrame, pd.DataFrame, List[str]]:
-    """(tracks, artists, batch ids) of all active batches; empty frames if none."""
+def load_active(ext_dir: Optional[Path], *, skip: Iterable[str] = (), only: Optional[Iterable[str]] = None) -> Tuple[pd.DataFrame, pd.DataFrame, List[str]]:
+    """(tracks, artists, batch ids) of the active batches; empty frames if none.
+    skip: batches to leave out. only: exactly these, active or not."""
     if ext_dir is None:
         return pd.DataFrame(), pd.DataFrame(), []
-    ids = active_batch_ids(ext_dir)
+    if only is None:
+        ids = [i for i in active_batch_ids(ext_dir) if i not in set(skip)]
+    else:
+        ids = [b["id"] for b in list_batches(ext_dir) if b["id"] in set(only)]
     if not ids:
         return pd.DataFrame(), pd.DataFrame(), []
     bulk = {b["id"]: bool(BULK_SOURCE.match(str(b.get("source", "")))) for b in list_batches(ext_dir)}

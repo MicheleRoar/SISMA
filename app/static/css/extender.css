@@ -253,3 +253,25 @@
 .is-hidden{
   display:none !important;
 }
+
+.extender-actions{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:flex-end;
+  gap:6px 18px;
+}
+
+.extender-actions .link{
+  height:auto;
+  padding:0;
+  white-space:nowrap;
+}
+
+.extender-actions .link:disabled{
+  opacity:.45;
+  cursor:default;
+}
+
+.extender-actions button.link.is-danger{
+  color:#ff8d7e !important;
+}

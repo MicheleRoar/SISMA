@@ -5,7 +5,7 @@
     <span>SISMA</span>
   </a>
   <nav>
-    {% for endpoint, label, symbol in [('discovery.index', 'Discovery', 'discovery'), ('visualize.index', 'Visualize', 'visualize'), ('planner.index', 'Planner', 'planner'), ('extender.index', 'Extender', 'extender')] %}
+    {% for endpoint, label, symbol in [('discovery.index', 'Discovery', 'discovery'), ('visualize.index', 'Visualizer', 'visualize'), ('planner.index', 'Planner', 'planner'), ('extender.index', 'Extender', 'extender')] %}
     <a class="sisma-nav-link{% if active_page == symbol %} is-active{% endif %}" href="{{ url_for(endpoint) }}"{% if active_page == symbol %} aria-current="page"{% endif %}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       {% if symbol == 'discovery' %}<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>

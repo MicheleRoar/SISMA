@@ -1,4 +1,4 @@
-/* Visualize. Lime = the pool being studied, blue = the pinned one, grey = context. */
+/* Visualizer. Lime = the pool being studied, blue = the pinned one, grey = context. */
 .visualize-page {--b:#5aa7e0}
 .visualize-page .wrap {max-width:1560px;padding:26px 28px 60px}
 .visualize-page .sisma-heading {margin-bottom:22px}
@@ -100,3 +100,5 @@
  .sisma-nav-link svg {display:none}.sisma-nav .sisma-nav-link {padding:8px 7px;font-size:.75rem}
 }
 .vz-chips .vz-more {border-style:dashed;color:var(--accent)}
+.vz-slots .vz-waiting td {padding:18px 12px;color:var(--muted)}
+.vz-slots .vz-waiting {cursor:default}

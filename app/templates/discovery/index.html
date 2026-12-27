@@ -588,7 +588,7 @@
         <div class="small-actions centered-actions">
             <button class="btn btn-lg" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Genera playlist</button>
             <button type="button" class="mini-btn" id="btn_visualize">
-              Studia in Visualize
+              Studia in Visualizer
             </button>
             <button type="button" class="mini-btn" id="download_json">
               Scarica playlist JSON
@@ -613,6 +613,7 @@
       {% if message %}
         <p class="message">{{ message|safe }}</p>
       {% endif %}
+      {% for n in notices or [] %}<p class="notice" role="status">{{ n }}</p>{% endfor %}
 
       {% if results %}
         <header class="results-head">
@@ -648,7 +649,10 @@
                     data-track-id="{{ r.get('track_id','') }}"
                     aria-label="Includi {{ r.get('track_name','') }}">
                 </td>
-                <td class="cell-title">{{ r.get("track_name","") }}</td>
+                <td class="cell-title"><div class="cell-song">
+                  <a class="cover" data-cover="{{ r.get('track_id','') }}" href="https://open.spotify.com/track/{{ r.get('track_id','') }}" target="_blank" rel="noopener" title="Apri su Spotify" aria-label="Apri {{ r.get('track_name','') }} su Spotify"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></a>
+                  <span>{{ r.get("track_name","") }}</span>
+                </div></td>
                 <td class="cell-text">{{ r.get("artists","") }}</td>
                 <td class="cell-text">{{ r.get("track_genre","") }}</td>
                 <td>{{ r.get("bpm", "-") }}</td>
@@ -658,6 +662,7 @@
             </tbody>
           </table>
         </div>
+        <p class="covers-credit">Copertine da Spotify: clicca per aprire il brano.</p>
 
         <div class="spotify-export">
           <div class="spotify-export-row">

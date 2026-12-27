@@ -736,6 +736,8 @@ class PlannerService:
                 for p in (strict_pool, wide_pool) if p is not None and "_row_idx" in p.columns]
         in_range = self.rec._filter_by_ranges(np.unique(np.concatenate(rows)), self.rec._normalize_ranges(req.ranges))
         track_ids = self.rec.df["track_id"]
+        allowed = self.rec.drop_artists_outside(np.unique(np.concatenate(rows)), req.include_artists, req.ranges)
+        pool2 = pool2[pool2["track_id"].isin(track_ids.iloc[allowed])]
         ranged = pool2["track_id"].isin(track_ids.iloc[in_range])
         asked = pool2["track_id"].isin(track_ids.iloc[rows[0]])
         right_genre = pool2["track_id"].isin(track_ids.iloc[strict_universe_idx])

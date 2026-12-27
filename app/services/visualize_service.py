@@ -1,5 +1,5 @@
 # app/services/visualize_service.py
-"""Data behind the Visualize page: how many tracks are left after each choice.
+"""Data behind the Visualizer page: how many tracks are left after each choice.
 
 The browser receives the numeric columns of the whole dataset once and applies
 the ranges itself, so the counts follow the sliders. Everything that needs the

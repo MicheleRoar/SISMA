@@ -47,7 +47,7 @@ class ExtenderService:
         can be recovered if the catalog knows their genres."""
         cols = ["track_id", "track_name", "id_artists"]
         base = store.get_df()[cols]
-        ext, _, _ = load_active(self.ext_dir)
+        ext, _, _ = load_active(self.ext_dir, skip=store.clean_copy.merged if store.clean_copy else ())
         if len(ext):
             ext = ext.rename(columns={"id": "track_id", "name": "track_name"})[cols]
             base = pd.concat([base, ext], ignore_index=True)

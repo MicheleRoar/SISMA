@@ -29,6 +29,12 @@ def api_region_genres():
     return jsonify(payload), status
 
 
+@bp.get("/api/covers")
+def api_covers():
+    ids = (request.args.get("ids") or "").split(",")[:50]
+    return jsonify(current_app.config["COVERS"].get(ids))
+
+
 # ----------------------------
 # Helpers
 # ----------------------------
@@ -448,6 +454,34 @@ def _seed_artists_from_results(playlist_df: pd.DataFrame, top_n: int = 20) -> Li
 
 
 
+def _artist_notices(recommender, artists, results, ranges, *, allow_explicit, exclude_artists, exclude_genres) -> List[str]:
+    """What to tell about the chosen artists who have few or no tracks in the playlist."""
+    limits = recommender._normalize_ranges(ranges)
+    ids = recommender.df["track_id"].astype(str)
+    shown = set(results["track_id"].astype(str)) if "track_id" in results.columns else set()
+    notices = []
+    for name in artists:
+        rows = recommender._indices_by_artist_contains(name)
+        if not rows.size:
+            notices.append(f"{name} non è nel catalogo.")
+            continue
+        rows = recommender._filter_explicit_indices(rows, allow_explicit=allow_explicit)
+        rows = recommender._apply_exclusions(rows, exclude_artists=exclude_artists, exclude_genres=exclude_genres)
+        fit = recommender._filter_by_ranges(rows, limits)
+        if not shown.intersection(ids.iloc[fit]):
+            notices.append(f"Nessun brano di {name} rientra nelle tue scelte.")
+        elif limits and len(fit) < 5:
+            notices.append(f"Solo {len(fit)} brani di {name} rientrano nei limiti."
+                           if len(fit) > 1 else f"Solo 1 brano di {name} rientra nei limiti.")
+    return notices
+
+
+def _genres_of_artists(recommender, artists, top_n: int = 25) -> List[str]:
+    rows = [recommender._indices_by_artist_contains(a) for a in artists]
+    lists = recommender.df["genres_list"].iloc[[i for r in rows for i in r]]
+    return [g for g, _ in Counter(g for gs in lists if isinstance(gs, list) for g in gs).most_common(top_n)]
+
+
 # ----------------------------
 # Routes
 # ----------------------------
@@ -823,7 +857,8 @@ def generate():
         if "_row_idx" not in pool_df_wide.columns:
             raise RuntimeError("build_pool must return a '_row_idx' column (update recommender.py)")
 
-        pool_idx_wide = pool_df_wide["_row_idx"].to_numpy()
+        pool_idx = recommender.drop_artists_outside(pool_idx, artists, ranges)
+        pool_idx_wide = recommender.drop_artists_outside(pool_df_wide["_row_idx"].to_numpy(), artists, ranges)
 
 
         # ----------------------------
@@ -941,6 +976,10 @@ def generate():
         if request.args.get("format", "").lower() == "json":
             return jsonify(playlist_df.to_dict(orient="records"))
 
+        notices = _artist_notices(
+            recommender, artists, playlist_df, ranges, allow_explicit=allow_explicit,
+            exclude_artists=exclude_artists, exclude_genres=exclude_genres,
+        )
         genres_top = store.get_genres()
 
         defaults = {
@@ -999,6 +1038,7 @@ def generate():
             defaults=defaults,
             results=playlist_df.to_dict(orient="records"),
             message=msg,
+            notices=notices,
         )
 
     # ---------------------------
@@ -1111,6 +1151,11 @@ def generate():
             top_n=25,
         )
 
+    # No track of the artists near the limits: go on with the genres they play.
+    if artists and not include_genres_final and not region_isos and not bridge_genres_seed:
+        banned = {g.lower() for g in exclude_genres}
+        bridge_genres_seed = [g for g in _genres_of_artists(recommender, artists) if g.lower() not in banned]
+
     # ----------------------------
     # WIDE POOL
     # - with regions: wide = broad regional universe
@@ -1120,7 +1165,7 @@ def generate():
         wide_artists = []
         wide_genres = []
     else:
-        wide_artists = artists
+        wide_artists = artists if (include_genres_final or bridge_genres_seed) else []  # unknown artist: everything
 
         wide_genres = []
         seen_wide = set()
@@ -1163,7 +1208,9 @@ def generate():
     if "_row_idx" not in pool_df_wide.columns:
         raise RuntimeError("build_pool must return a '_row_idx' column (update recommender.py)")
 
-    pool_idx_wide = pool_df_wide["_row_idx"].to_numpy()
+    # The seed above may use every track of the artists; the playlist only those in the limits.
+    pool_idx = recommender.drop_artists_outside(pool_idx, artists, ranges)
+    pool_idx_wide = recommender.drop_artists_outside(pool_df_wide["_row_idx"].to_numpy(), artists, ranges)
 
 
     # ----------------------------
@@ -1179,11 +1226,34 @@ def generate():
     if artists:
         best_a0 = pd.DataFrame()
 
+        # Their own pool, as if no genre or region was chosen: in the shared one the
+        # popularity of the genres can discard every track of the artist.
+        artist_pool_idx = pool_idx
+        if include_genres_final:
+            artist_pool_idx = recommender.build_pool(
+                tracks_needed=50,
+                user_input=user_input,
+                universe_idx=recommender.build_universe_indices(
+                    include_artists=artists,
+                    exclude_artists=exclude_artists,
+                    exclude_genres=exclude_genres,
+                ),
+                ranges=ranges,
+                lock_tempo=lock_tempo,
+                allow_explicit=allow_explicit,
+                exclude_track_ids=set(),
+                shuffle_within_top=True,
+                random_state=42,
+                dontcare=dontcare,
+                popularity_tier=tier,
+            )["_row_idx"].to_numpy()
+            artist_pool_idx = recommender.drop_artists_outside(artist_pool_idx, artists, ranges)
+
         for cap in CAPS:
             tmp_a0 = recommender.recommend_from_pool(
                 user_input=user_input,
                 ranges=ranges,
-                pool_idx=pool_idx,
+                pool_idx=artist_pool_idx,
                 k=TARGET,
                 max_per_artist=cap,
                 include_artists=artists,
@@ -1211,39 +1281,45 @@ def generate():
         if len(best_a0):
             playlist_df = best_a0.copy()
 
-    # A1 — selected buckets
-    best_a1 = playlist_df
-    already = set(best_a1["track_id"].astype(str)) if ("track_id" in best_a1.columns and len(best_a1)) else set()
+    # A1 — selected buckets, in the places left by A0 (whose tracks always stay).
+    # With artists alone there is nothing to add here: PASS B completes the list.
+    if include_genres_final or not artists:
+        need = TARGET - len(playlist_df)
+        already = set(playlist_df["track_id"].astype(str)) if len(playlist_df) else set()
+        best_a1 = pd.DataFrame()
 
-    for cap in CAPS:
-        tmp_a1 = recommender.recommend_from_pool(
-            user_input=user_input,
-            ranges=ranges,
-            pool_idx=pool_idx,
-            k=TARGET,
-            max_per_artist=cap,
-            include_artists=artists,
-            include_genres=include_genres_final,
-            include_mode="prefer",          
-            exclude_artists=exclude_artists,
-            exclude_genres=exclude_genres,
-            exclude_track_ids=already,          
-            allow_explicit=allow_explicit,
-            dontcare=dontcare,
-            weight_overrides=None,
-            shuffle_within_top=True,
-            random_state=42,
-            include_keywords=keywords,
-            exclude_keywords=exclude_keywords,
-        )
+        for cap in CAPS:
+            if need <= 0:
+                break
+            tmp_a1 = recommender.recommend_from_pool(
+                user_input=user_input,
+                ranges=ranges,
+                pool_idx=pool_idx,
+                k=need,
+                max_per_artist=cap,
+                include_artists=artists,
+                include_genres=include_genres_final,
+                include_mode="prefer",
+                exclude_artists=exclude_artists,
+                exclude_genres=exclude_genres,
+                exclude_track_ids=already,
+                allow_explicit=allow_explicit,
+                dontcare=dontcare,
+                weight_overrides=None,
+                shuffle_within_top=True,
+                random_state=42,
+                include_keywords=keywords,
+                exclude_keywords=exclude_keywords,
+            )
 
-        if len(tmp_a1) > len(best_a1):
-            best_a1 = tmp_a1
+            if len(tmp_a1) > len(best_a1):
+                best_a1 = tmp_a1
 
-        if len(best_a1) >= TARGET:
-            break
+            if len(best_a1) >= need:
+                break
 
-    playlist_df = best_a1
+        if len(best_a1):
+            playlist_df = pd.concat([playlist_df, best_a1], ignore_index=True)
 
     current_app.logger.info(f"PASS A size: {len(playlist_df)}")
 
@@ -1370,6 +1446,10 @@ def generate():
     if request.args.get("format", "").lower() == "json":
         return jsonify(playlist_df.to_dict(orient="records"))
 
+    notices = _artist_notices(
+        recommender, artists, playlist_df, ranges, allow_explicit=allow_explicit,
+        exclude_artists=exclude_artists, exclude_genres=exclude_genres,
+    )
     genres_top = store.get_genres()
 
     defaults = {
@@ -1408,6 +1488,7 @@ def generate():
         defaults=defaults,
         results=playlist_df.to_dict(orient="records"),
         message=f"Playlist di {len(playlist_df)} brani.{extra}",
+        notices=notices,
     )
 
 

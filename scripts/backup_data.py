@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 KEEP = [
     "data/archive/tracks.csv", "data/archive/artists.csv", "data/archive/extensions",
-    "data/working/cleaning", "data/working/exportify_import", "data/regions_results.json",
+    "data/clean", "data/working/cleaning", "data/working/exportify_import", "data/regions_results.json",
 ]
 
 

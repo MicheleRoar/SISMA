@@ -23,7 +23,7 @@ import duckdb
 import pandas as pd
 
 from app.services import cleaning
-from app.services.catalog import Catalog, _artists_csv
+from app.services.catalog import HAND_GENRES_CSV, Catalog, _artists_csv
 from app.services.extensions import ARTIST_COLUMNS, SOURCE_COLUMN, TRACK_COLUMNS, load_active, write_batch
 from app.services.genre_builder import parse_list
 
@@ -51,7 +51,8 @@ def candidates(year_from: int, year_to: int, min_popularity: int, italian_min: i
     con.execute(f"""CREATE TEMP TABLE genres AS
         SELECT id, arg_min(genres, src) AS genres FROM (
             SELECT id, genres, 0 AS src FROM {_artists_csv(ARCHIVE / 'artists.csv')} WHERE genres <> '[]'
-            UNION ALL SELECT id, genres, 1 FROM {_artists_csv(CATALOG_ARTISTS)} WHERE genres <> '[]')
+            UNION ALL SELECT id, genres, 1 FROM {_artists_csv(CATALOG_ARTISTS)} WHERE genres <> '[]'
+            UNION ALL SELECT id, genres, 2 FROM {_artists_csv(HAND_GENRES_CSV)})
         GROUP BY id""")
     con.execute(f"""CREATE TEMP TABLE c AS
         SELECT id, name, id_artists, popularity, release_date, speechiness, duration_ms, substr(id_artists, 3, 22) AS main

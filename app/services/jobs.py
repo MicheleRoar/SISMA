@@ -42,5 +42,8 @@ class JobRunner:
         threading.Thread(target=run, daemon=True).start()
         return job_id
 
+    def running(self) -> bool:
+        return any(j["status"] == "running" for j in self._jobs.values())
+
     def get(self, job_id: str) -> Optional[dict]:
         return self._jobs.get(job_id)

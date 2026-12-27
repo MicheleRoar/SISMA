@@ -29,13 +29,15 @@
     parent?.appendChild(e);
     return e;
   }
+  const ready = () => $("workspace").setAttribute("aria-busy", "false");
   function fail(e) {
     console.error(e);
+    ready();
     $("vzError").hidden = false;
     $("vzError").textContent = "Non riesco a leggere i dati. Controlla che SISMA sia acceso e ricarica la pagina.";
   }
   async function api(path, body) {
-    const res = await fetch(`/visualize/api/${path}`, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const res = await fetch(`/visualizer/api/${path}`, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
     return res;
   }
@@ -679,8 +681,12 @@
   try { saved = JSON.parse(sessionStorage.getItem("sisma_visualize") || "null"); } catch { /* start from a preset */ }
   if (saved?.discovery) await open(saved.name || "Selezione", saved.discovery, "id" in saved ? saved.id : "discovery");
   else await open(slots[0].name, slots[0].discovery, slots[0].id);
-  try { await renderSlots(slots); } catch (e) { fail(e); }
-  $("workspace").setAttribute("aria-busy", "false");
+  ready();
   drawBase();
   new ResizeObserver(debounce(() => { if (now.result) { drawBase(); render(); } }, 80)).observe($("workspace"));
+  // A calendar loaded in the Planner has 27 slots: the rest of the page doesn't wait for them.
+  const waiting = el(el($("vzSlots"), "tr", "vz-waiting"), "td", "", `Calcolo ${slots.length} fasce…`);
+  waiting.colSpan = 7;
+  try { await renderSlots(slots); } catch (e) { fail(e); }
+  waiting.parentNode.remove();
 })();

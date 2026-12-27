@@ -8,6 +8,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+from .clean_copy import CleanCopy
 from .cleaning import apply_decisions, release_year
 from .extensions import BULK_COLUMN, load_active
 from .venue_filter import unsuitable
@@ -74,7 +75,13 @@ class DataStore:
         cleaning_csv_path=None,
         # Leaves out what does not suit a venue (see venue_filter.py)
         venue_filter: bool = False,
+        # The base is the tidy copy: already filtered, and it says which batches it contains
+        clean_copy: Optional["CleanCopy"] = None,
+        # Load exactly these batches instead of the active ones
+        only_batches=None,
     ):
+        self.clean_copy = clean_copy
+        self.only_batches = only_batches
         self.venue_filter = venue_filter
         self.filtered_out: Dict[str, int] = {}
         self.tracks_csv_path = tracks_csv_path
@@ -185,8 +192,9 @@ class DataStore:
             return np.arange(len(df), dtype=np.int64)
 
         # 1) Fast path: cache genre -> indices
-        if self._has_genre_cache and g in self._genre_to_indices:
-            return self._genre_to_indices[g]
+        # It holds every genre of the dataset: one that isn't there has no tracks.
+        if self._has_genre_cache:
+            return self._genre_to_indices.get(g, np.array([], dtype=np.int64))
 
         # 2) Fallback: bounded string token match (|g|)
         col = None
@@ -266,6 +274,8 @@ class DataStore:
 
         tracks = pd.read_csv(self.tracks_csv_path)
         artists = pd.read_csv(self.artists_csv_path)
+        # The tidy copy already has the year the song first came out
+        tracks = tracks.rename(columns={"year": "clean_year"})
 
         if self.cleaning_csv_path and os.path.exists(self.cleaning_csv_path):
             decisions = pd.read_csv(self.cleaning_csv_path, usecols=["id", "use_id", "status", "popularity", "year"])
@@ -274,7 +284,11 @@ class DataStore:
 
         # Extension rows come last: for an artist listed twice, the genre lookup
         # keeps the last row, i.e. the genres the Extender resolved.
-        ext_tracks, ext_artists, self.extension_ids = load_active(self.extensions_dir)
+        ext_tracks, ext_artists, self.extension_ids = load_active(
+            self.extensions_dir, skip=self.clean_copy.merged if self.clean_copy else (), only=self.only_batches)
+        if self.clean_copy:
+            tracks[BULK_COLUMN] = False
+            self.cleaned_out_ids = self.clean_copy.left_out()
         if self.extension_ids:
             tracks = pd.concat([tracks, ext_tracks], ignore_index=True)
             artists = pd.concat([artists, ext_artists], ignore_index=True)

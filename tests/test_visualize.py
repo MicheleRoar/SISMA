@@ -1,4 +1,4 @@
-"""The counts of the Visualize page must be those of the generator's own filters."""
+"""The counts of the Visualizer page must be those of the generator's own filters."""
 import base64
 
 import numpy as np

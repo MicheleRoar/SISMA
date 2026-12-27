@@ -254,29 +254,56 @@
 
   // ---------- batches ----------
   function renderBatches(data) {
-    $("extDatasetCount").textContent = data.dataset_tracks.toLocaleString("it");
+    const it = (n) => n.toLocaleString("it-IT", { useGrouping: "always" });
+    $("extDatasetCount").textContent = it(data.dataset_tracks);
     show($("extReload"), data.needs_reload);
+    show($("extClean"), !!data.clean);
+    if (data.clean) $("extClean").textContent = `Dataset pulito: ${it(data.clean.tracks)} brani, aggiornato il ${new Date(data.clean.created_at).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" })}.`;
     $("extBatches").innerHTML = data.batches.length ? `
       <div class="extender-table-wrap"><table class="extender-table">
-        <thead><tr><th>Data</th><th>Sorgente</th><th>Tracce</th><th>Stato</th><th></th></tr></thead>
+        <thead><tr><th>Data</th><th>Nome</th><th>Tracce</th><th>Stato</th><th></th></tr></thead>
         <tbody>${data.batches.map((b) => `
-          <tr class="${b.active ? "" : "is-blocked"}">
+          <tr class="${b.active ? "" : "is-blocked"}" data-batch="${escapeHtml(b.id)}" data-name="${escapeHtml(b.name || b.source)}" data-tracks="${b.tracks}">
             <td>${escapeHtml(b.created_at.replace("T", " "))}</td>
-            <td>${escapeHtml(b.source)}</td>
-            <td>${b.tracks}</td>
+            <td>${escapeHtml(b.name || b.source)}</td>
+            <td>${it(b.tracks)}</td>
             <td>${b.active ? "Attiva" : "Disattivata"}</td>
-            <td><button class="link" type="button" data-batch="${escapeHtml(b.id)}" data-active="${!b.active}">${b.active ? "Disattiva" : "Riattiva"}</button></td>
+            <td><div class="extender-actions">
+              ${data.clean ? '<button class="link extender-btn" type="button" data-do="merge">Unisci al dataset pulito</button>' : ""}
+              <button class="link extender-btn" type="button" data-do="rename">Rinomina</button>
+              <button class="link extender-btn" type="button" data-do="${b.active ? "off" : "on"}">${b.active ? "Disattiva" : "Riattiva"}</button>
+              <button class="link extender-btn is-danger" type="button" data-do="delete">Elimina</button>
+            </div></td>
           </tr>`).join("")}</tbody>
-      </table></div>` : `<p class="extender-hint">Ancora nessuna estensione.</p>`;
+      </table></div>` : `<p class="extender-hint">${data.clean ? "Nessuna estensione in attesa: è già tutto nel dataset pulito." : "Ancora nessuna estensione."}</p>`;
   }
 
   $("extBatches").addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-batch]");
-    if (!btn) return;
-    guarded(async () => {
-      renderBatches(await api(`batches/${btn.dataset.batch}`, { active: btn.dataset.active === "true" }));
-      setStatus('Fatto. Premi "Ricarica il dataset" per applicare la modifica.', "ok");
-    });
+    const btn = e.target.closest("[data-do]");
+    if (!btn || busy) return;
+    const { batch, name, tracks: count } = btn.closest("tr").dataset, action = btn.dataset.do;
+    const reload = 'Premi "Ricarica il dataset" per applicare la modifica.';
+    if (action === "rename") {
+      const typed = prompt("Nuovo nome dell'estensione:", name);
+      if (typed === null || !typed.trim() || typed.trim() === name) return;
+      guarded(async () => { renderBatches(await api(`batches/${batch}`, { name: typed })); setStatus("Estensione rinominata.", "ok"); });
+    } else if (action === "delete") {
+      if (!confirm(`Eliminare per sempre "${name}" (${count} tracce)?\nNon si può annullare. Per toglierla solo per ora, usa "Disattiva".`)) return;
+      guarded(async () => {
+        const data = await api(`batches/${batch}/delete`, {});
+        renderBatches(data);
+        setStatus(`Estensione eliminata. ${data.needs_reload ? reload : ""}`, "ok");
+      });
+    } else if (action === "merge") {
+      guarded(async () => {
+        setStatus("Unisco l'estensione al dataset pulito…");
+        await runJob(`batches/${batch}/merge`, {});
+        renderBatches(await api("batches"));
+        setStatus(`"${name}" è nel dataset pulito, già in uso in Discovery e Planner.`, "ok");
+      });
+    } else {
+      guarded(async () => { renderBatches(await api(`batches/${batch}`, { active: action === "on" })); setStatus(`Fatto. ${reload}`, "ok"); });
+    }
   });
 
   $("extReload").addEventListener("click", () => guarded(async () => {
