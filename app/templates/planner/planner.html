@@ -88,7 +88,9 @@
             <div class="wide"><dt>Generi prevalenti</dt><dd id="slotGenres" class="text"></dd></div>
           </dl>
           <div class="slot-actions">
-            <button type="button" class="btn secondary" id="btnEditSlot">Modifica fascia</button>
+            <button type="button" class="btn secondary" id="btnLeftOut">Rimasti fuori</button>
+            <button type="button" class="btn secondary" id="btnRegenerate">Rigenera</button>
+            <button type="button" class="quiet" id="btnEditSlot">Modifica fascia</button>
             <button type="button" class="quiet danger" id="btnDeleteSlot">Elimina</button>
           </div>
         </div>
@@ -119,6 +121,7 @@
             <div class="track-actions">
               <button type="button" class="btn secondary" id="btnReplaceTrack">Sostituisci</button>
               <button type="button" class="quiet" id="btnRemoveTrack">Togli</button>
+              <button type="button" class="quiet" id="btnExcludeGenre">Escludi genere</button>
               <a class="quiet accent" id="trackSpotify" target="_blank" rel="noopener">Apri su Spotify</a>
             </div>
           </div>
@@ -171,6 +174,28 @@
       </footer>
     </div>
   </main>
+
+  <dialog id="genreDialog" class="calendar-dialog genre-dialog" aria-labelledby="genreTitle">
+    <h2 id="genreTitle"></h2>
+    <p id="genreIntro"></p>
+    <div class="switch" id="genreScope" role="group" aria-label="Per quali fasce">
+      <button type="button" data-scope="slot"></button>
+      <button type="button" data-scope="all">Tutto il calendario</button>
+    </div>
+    <p class="soft" id="genreStatus" role="status"></p>
+    <div class="genre-list" id="genreList"></div>
+    <details id="genreChoicesBox">
+      <summary id="genreChoicesTitle"></summary>
+      <div class="genre-list" id="genreChoices"></div>
+    </details>
+    <div class="genre-foot">
+      <p class="calendar-warning" id="genreDone" role="status" hidden></p>
+      <div class="calendar-actions">
+        <button type="button" class="btn secondary" id="genreClose">Chiudi</button>
+        <button type="button" class="btn" id="genreApply" hidden></button>
+      </div>
+    </div>
+  </dialog>
 
   <dialog id="slotDialog" class="calendar-dialog" aria-labelledby="slotDialogTitle">
     <form id="slotForm">

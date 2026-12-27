@@ -175,6 +175,21 @@
 .calendar-dialog progress {width:100%;height:8px;accent-color:var(--accent);margin:4px 0 8px}
 .calendar-actions {display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
 
+/* Genres to add or to take away */
+.genre-dialog {width:min(660px,calc(100vw - 28px));max-height:min(820px,calc(100dvh - 40px));overflow:auto;scrollbar-width:thin;scrollbar-color:#3a4147 transparent}
+.genre-dialog .switch {margin:16px 0 8px}
+.genre-dialog .soft {font-size:.875rem}
+.genre-list {display:grid;margin-top:8px}
+.genre-row {display:flex;align-items:center;gap:16px;min-height:60px;padding:8px 0;border-top:1px solid var(--line-soft)}
+.genre-row > div {flex:1;min-width:0;display:grid;gap:2px}
+.genre-row strong {font-size:.9375rem}
+.genre-row small {font-size:.8125rem;color:var(--muted);overflow-wrap:anywhere}
+.genre-row .btn {flex:none;min-width:104px}
+.genre-dialog summary {width:max-content;margin-top:14px;padding:6px 0;color:#d6dadc;font-weight:600;cursor:pointer}
+.genre-foot {position:sticky;bottom:-26px;margin:16px -26px -26px;padding:14px 26px 22px;border-top:1px solid var(--line);background:var(--card)}
+.genre-foot .calendar-warning {margin:0}
+.genre-foot .calendar-actions {margin-top:12px}
+
 @media(max-width:760px) {
  .planner {padding:16px 14px 40px}
  .planner h1 {font-size:2rem}

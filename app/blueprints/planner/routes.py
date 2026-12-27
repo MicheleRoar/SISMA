@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Set
 from flask import Blueprint, current_app, jsonify, render_template, request
 
 from app.services.calendar import rules_calendar
+from app.services.genre_rules import ALL, cost_of_genres, left_out
 from app.services.presets import PRESETS
 from app.services.planner_service import PlannerService
 
@@ -262,7 +263,62 @@ def api_generate_batch():
 @bp.get("/api/calendar")
 def api_calendar():
     """The slots of Rules.xlsx. The page generates them one by one with prepare_plan."""
-    return jsonify({"ok": True, "slots": rules_calendar()})
+    return jsonify({"ok": True, "slots": _calendar()})
+
+
+# -------------------------------------------------------------------
+# Genres added to the slots, or taken away from them
+# -------------------------------------------------------------------
+def _calendar():
+    return current_app.config["GENRE_RULES"].apply(rules_calendar())
+
+
+def _asked_slots(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The slot on screen, or all those of the calendar."""
+    if payload.get("scope") == "all":
+        return [s["discovery"] for s in _calendar()]
+    discovery = payload.get("discovery")
+    return [discovery if isinstance(discovery, dict) else {}]
+
+
+def _genre_state():
+    """The choices, and the genres each calendar slot has now."""
+    return {"ok": True, "choices": current_app.config["GENRE_RULES"].choices(),
+            "calendar": {s["discovery"]["slot_key"]: {k: s["discovery"][k] for k in ("genres", "exclude_genres")} for s in _calendar()}}
+
+
+@bp.get("/api/genres")
+def api_genres():
+    return jsonify(_genre_state())
+
+
+@bp.post("/api/genres/left_out")
+def api_genres_left_out():
+    return jsonify({"ok": True, **left_out(_svc(), _asked_slots(request.get_json(silent=True) or {}))})
+
+
+@bp.post("/api/genres/of_track")
+def api_genres_of_track():
+    payload = request.get_json(silent=True) or {}
+    found = cost_of_genres(_svc(), _asked_slots(payload), str(payload.get("track_id") or ""))
+    if found is None:
+        return jsonify({"ok": False, "error": "Il brano non è più nel catalogo."}), 404
+    return jsonify({"ok": True, **found})
+
+
+@bp.post("/api/genres/choose")
+def api_genres_choose():
+    """{action: add | exclude, genre, scope: "*" or the slot_key, undo?: bool}"""
+    payload = request.get_json(silent=True) or {}
+    rules, scope = current_app.config["GENRE_RULES"], str(payload.get("scope") or "")
+    if scope != ALL and scope not in {s["discovery"]["slot_key"] for s in _calendar()}:
+        return jsonify({"ok": False, "error": "Fascia sconosciuta."}), 400
+    try:
+        change = rules.undo if payload.get("undo") else rules.choose
+        change(str(payload.get("action")), str(payload.get("genre") or ""), scope)
+    except (ValueError, KeyError):
+        return jsonify({"ok": False, "error": "Scelta non valida."}), 400
+    return jsonify(_genre_state())
 
 
 @bp.post("/api/prepare_plan")

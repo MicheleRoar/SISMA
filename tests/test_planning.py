@@ -202,3 +202,22 @@ def test_another_variation_plays_other_tracks_inside_the_same_limits(planner):
         assert float(limits["energy_min"]) - 1e-6 <= t["energy"] <= float(limits["energy_max"]) + 1e-6
     italian = [{t["track_id"] for t in tracks(share=0.5, variation=v) if t["italian"]} for v in (1, 2)]
     assert italian[0] and italian[0] != italian[1]
+
+
+def test_new_tracks_come_before_those_of_the_replaced_plan(planner):
+    """Also when the asked popularity is over: another popularity beats a repetition."""
+    from app.services.calendar import rules_calendar
+    slot = next(s for s in rules_calendar() if s["rule"]["weekdays"] == [6])
+    rec, req = planner.rec, planner._parse_discovery_payload(slot["discovery"])
+    rows = rec.build_universe_indices(include_genres=req.include_genres, exclude_genres=req.exclude_genres)
+    rows = rec._filter_by_ranges(rec._filter_explicit_indices(rows, allow_explicit=req.allow_explicit), rec._normalize_ranges(req.ranges))
+    if (rec.df["popularity"].iloc[rows] >= 35).sum() < 300:
+        pytest.skip("dataset too small")
+    recent = set()
+    for start in ("2026-12-28", "2027-01-04"):
+        plan = planner.prepare_plan(discovery_payload={**slot["discovery"], "italian_share": None}, rule={**slot["rule"], "weeks": 1},
+                                    window_start_iso=start, recent=recent, variation=5)
+        ids = {t["track_id"] for day in next(iter(plan["slots"].values()))["playlistsByDay"].values() for t in day}
+        repeated = ids & recent
+        recent |= ids
+    assert len(repeated) < 0.2 * len(ids)

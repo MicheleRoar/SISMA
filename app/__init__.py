@@ -6,6 +6,7 @@ from pathlib import Path
 from .services.catalog import Catalog
 from .services.clean_copy import CleanCopy
 from .services.covers import Covers
+from .services.genre_rules import GenreRules
 from .services.data_store import DataStore
 from .services.extender_service import ExtenderService
 from .services.jobs import JobRunner
@@ -77,6 +78,7 @@ def create_app():
     load_core_services(app)
 
     app.config["COVERS"] = Covers(DATA_DIR / "covers.json")
+    app.config["GENRE_RULES"] = GenreRules(DATA_DIR / "genre_rules.json")
     app.config["EXTENDER_JOBS"] = JobRunner()
     app.config["EXTENDER_SERVICE"] = ExtenderService(
         Catalog(

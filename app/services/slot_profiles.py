@@ -40,8 +40,9 @@ def _profile(key: str, label: str, group: str, discovery: Dict[str, Any], limits
     }
 
 
-def slot_profiles() -> Dict[str, Dict[str, Any]]:
-    slots = rules_calendar()
+def slot_profiles(genre_rules=None) -> Dict[str, Dict[str, Any]]:
+    """genre_rules: the choices made in the Planner (GenreRules)."""
+    slots = genre_rules.apply(rules_calendar()) if genre_rules else rules_calendar()
     weekday = {s["rule"]["name"]: s["discovery"] for s in slots if 1 in s["rule"]["weekdays"]}
     out = [_profile(f"preset:{name}", name, "Preset", weekday[slot], PRESETS[name]) for name, slot in PRESET_SLOTS.items()]
     for i, s in enumerate(slots):

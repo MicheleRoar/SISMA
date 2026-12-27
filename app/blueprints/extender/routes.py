@@ -59,7 +59,7 @@ def _own_batch(batch_id: str) -> None:
 def index():
     return render_template(
         "extender/index.html", catalog_available=_service().catalog.available(),
-        profiles=[{k: p[k] for k in ("id", "label", "group", "ranges")} for p in slot_profiles().values()])
+        profiles=[{k: p[k] for k in ("id", "label", "group", "ranges")} for p in slot_profiles(current_app.config["GENRE_RULES"]).values()])
 
 
 @bp.post("/api/playlists")
@@ -124,7 +124,7 @@ def api_preview_catalog():
 @bp.post("/api/preview/slot")
 def api_preview_slot():
     payload = request.get_json(silent=True) or {}
-    profile = slot_profiles().get(str(payload.get("slot") or ""))
+    profile = slot_profiles(current_app.config["GENRE_RULES"]).get(str(payload.get("slot") or ""))
     if profile is None:
         return _error("Scegli una fascia.")
     try:

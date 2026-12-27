@@ -812,6 +812,188 @@
     });
   }
 
+  // ---------------- Another draw for the selected slot ----------------
+  async function post(path, body) {
+    const resp = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data;
+  }
+
+  async function regenerateSlot(button) {
+    const slotId = selected.slotId, slot = slots[slotId];
+    if (!slot || !confirm(`Rigenerare “${slot.name}”?\n\nCambiano tutti i suoi brani, anche quelli scelti a mano, in tutti i giorni.`)) return false;
+    const label = button.textContent, busy = {};
+    for (const [id, other] of Object.entries(slots)) {
+      if (id !== slotId) for (const [day, list] of Object.entries(other.playlistsByDay || {})) (busy[day] ||= []).push(...list.map((t) => t.track_id));
+    }
+    button.disabled = true;
+    button.textContent = "Rigenero…";
+    try {
+      const { plan } = await post("/planner/api/prepare_plan", {
+        discovery: slot.discovery || {}, max_per_artist: slot.max_per_artist || DEFAULT_MAX_PER_ARTIST,
+        rule: { name: slot.name, color: slot.color, start: slot.start, end: slot.end, weeks: slot.weeks, weekdays: slot.weekdays },
+        window_start_iso: fmtLocalISODate(startDate), exclude_by_day: busy,
+        recent: Object.values(slot.playlistsByDay || {}).flat().map((t) => t.track_id),
+      });
+      const made = Object.values(plan.slots)[0].playlistsByDay;
+      for (const day of slot.hiddenDays || []) delete made[day];           // moved elsewhere
+      for (const day of slot.extraDays || []) made[day] = slot.playlistsByDay[day] || []; // brought here by hand
+      slot.playlistsByDay = made;
+      slot.playlistSortByDay = {};
+      closeCandidates();
+      trackId = null;
+      save();
+      render();
+      return true;
+    } catch (e) {
+      console.error(e);
+      alert(`Non riuscito: ${e.message}. I brani non sono cambiati.`);
+      return false;
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+
+  // ---------------- Genres left out, genres to take away ----------------
+  // The choices for the calendar are kept by the server. Those for a slot made in
+  // Discovery stay in the slot.
+  const slotKey = (slot) => slot.discovery?.slot_key || `${slot.name}|${slot.start}|${normalizeWeekdays(slot.weekdays).join("")}`;
+
+  function initGenres() {
+    const dialog = $("genreDialog");
+    let mode = "add", scope = "slot", state = { choices: [], calendar: {} }, changed = null, asked = 0;
+
+    const inCalendar = () => slotKey(slots[selected.slotId]) in state.calendar;
+    const plural = (n, one, many) => `${n.toLocaleString("it-IT")} ${n === 1 ? one : many}`;
+
+    function keep(data) {
+      state = data;
+      for (const slot of Object.values(slots)) {
+        const now = state.calendar[slotKey(slot)];
+        if (now) slot.discovery = { ...slot.discovery, ...now, slot_key: slotKey(slot) };
+      }
+      save();
+    }
+
+    async function choose(action, genre, where, undo = false) {
+      const slot = slots[selected.slotId];
+      if (where === "slot" && !inCalendar()) {
+        const [mine, opposite] = action === "add" ? ["genres", "exclude_genres"] : ["exclude_genres", "genres"];
+        const list = (key) => String(slot.discovery?.[key] || "").split(",").map((g) => g.trim()).filter((g) => g && g.toLowerCase() !== genre);
+        slot.discovery = { ...slot.discovery, [mine]: [...list(mine), ...(undo ? [] : [genre])].join(",") };
+        if (action === "add" && !undo) slot.discovery[opposite] = list(opposite).join(",");
+        save();
+      } else {
+        keep(await post("/planner/api/genres/choose", { action, genre, undo, scope: where === "all" ? "*" : where === "slot" ? slotKey(slot) : where }));
+      }
+      changed = where === "slot" && changed !== "all" ? "slot" : "all";
+      renderChoices();
+      $("genreDone").hidden = $("genreApply").hidden = false;
+      $("genreDone").textContent = changed === "slot" ? "Scelta salvata. I brani già in scaletta cambiano quando rigeneri la fascia." : "Scelta salvata. I brani già in scaletta cambiano quando ricarichi il calendario.";
+      $("genreApply").textContent = changed === "slot" ? "Rigenera la fascia" : "Ricarica il calendario";
+    }
+
+    function row(genre, note, examples, label, onClick) {
+      const box = el("div", "genre-row"), text = el("div");
+      text.append(el("strong", "", genre), el("small", "", note));
+      if (examples?.length) text.append(el("small", "", examples.join(", ")));
+      const button = el("button", "btn secondary", label);
+      button.type = "button";
+      button.setAttribute("aria-label", `${label} ${genre}`);
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try { await onClick(button); } catch (e) { $("genreStatus").textContent = `Non riuscito: ${e.message}`; }
+        button.disabled = false;
+      });
+      box.append(text, button);
+      return box;
+    }
+
+    function renderChoices() {
+      const where = (s) => (s === "*" ? "tutto il calendario" : s.split("|").slice(0, 2).join(", "));
+      $("genreChoicesBox").hidden = !state.choices.length;
+      $("genreChoicesTitle").textContent = `Le tue scelte (${state.choices.length})`;
+      $("genreChoices").replaceChildren(...state.choices.map((c) =>
+        row(c.genre, `${c.action === "add" ? "Aggiunto" : "Escluso"}: ${where(c.scope)}`, null, "Annulla", () => choose(c.action, c.genre, c.scope === "*" ? "all" : c.scope, true).then(load))));
+    }
+
+    async function load() {
+      const slot = slots[selected.slotId], turn = ++asked;
+      $("genreScope").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.scope === scope)));
+      $("genreList").replaceChildren();
+      $("genreStatus").textContent = "Guardo nel catalogo…";
+      const body = { scope, discovery: slot.discovery || {}, track_id: trackId };
+      let data;
+      try { data = await post(`/planner/api/genres/${mode === "add" ? "left_out" : "of_track"}`, body); } catch (e) {
+        if (turn === asked) $("genreStatus").textContent = `Non riuscito: ${e.message}`;
+        return;
+      }
+      if (turn !== asked) return;
+      const where = scope; // the switch can move before a click
+      if (mode === "add") {
+        $("genreStatus").textContent = data.total ? `${plural(data.total, "brano noto escluso", "brani noti esclusi")} solo per il genere.` : "Nessun brano noto è rimasto fuori per il genere.";
+        $("genreList").append(...data.genres.map((g) => {
+          let on = false;
+          return row(g.genre, plural(g.count, "brano noto", "brani noti"), g.examples, "Aggiungi", async (button) => {
+            await choose("add", g.genre, where, on);
+            on = !on;
+            button.textContent = on ? "Annulla" : "Aggiungi";
+          });
+        }));
+      } else {
+        $("genreStatus").textContent = data.genres.length ? `Oggi ${plural(data.total, "brano adatto", "brani adatti")}. Ogni artista ha più generi: scegli quello di troppo.` : "Questo brano non ha un genere.";
+        $("genreList").append(...data.genres.map((g) => {
+          let on = false;
+          return row(g.genre, `Escludendolo: ${plural(g.count, "brano", "brani")} in meno`, g.examples, "Escludi", async (button) => {
+            await choose("exclude", g.genre, where, on);
+            on = !on;
+            button.textContent = on ? "Annulla" : "Escludi";
+          });
+        }));
+      }
+    }
+
+    async function open(which) {
+      const now = current();
+      if (!now) return;
+      const track = now.tracks.find((t) => t.track_id === trackId);
+      mode = which;
+      scope = "slot";
+      changed = null;
+      $("genreTitle").textContent = mode === "add" ? "Rimasti fuori" : "Escludi un genere";
+      $("genreIntro").textContent = mode === "add"
+        ? "Brani noti che rispettano BPM, energia, danceability e mood, ma non hanno un genere tra quelli scelti."
+        : `“${safeText(track?.title, "Questo brano")}” di ${safeText(track?.artist, "artista sconosciuto")}.`;
+      $("genreScope").querySelector("[data-scope=slot]").textContent = safeText(now.slot.name, "Questa fascia");
+      $("genreDone").hidden = $("genreApply").hidden = true;
+      dialog.showModal();
+      renderChoices();
+      try {
+        const resp = await fetch("/planner/api/genres");
+        keep(await resp.json());
+        renderChoices();
+      } catch (e) { console.error(e); }
+      load();
+    }
+
+    $("btnLeftOut").addEventListener("click", () => open("add"));
+    $("btnExcludeGenre").addEventListener("click", () => open("exclude"));
+    $("btnRegenerate").addEventListener("click", (e) => regenerateSlot(e.currentTarget));
+    $("genreScope").addEventListener("click", (e) => {
+      const button = e.target.closest("[data-scope]");
+      if (!button || button.dataset.scope === scope) return;
+      scope = button.dataset.scope;
+      load();
+    });
+    $("genreClose").addEventListener("click", () => dialog.close());
+    $("genreApply").addEventListener("click", async (e) => {
+      if (changed === "all") { dialog.close(); window.openCalendarDialog(); return; }
+      if (await regenerateSlot(e.currentTarget)) dialog.close();
+    });
+  }
+
   // ---------------- Candidates: tracks to add or to put in place of another ----------------
   function closeCandidates() {
     candidateMode = null;
@@ -1484,6 +1666,7 @@
   initWeekControls();
   initSlotEditor();
   initCandidates();
+  initGenres();
   initCalendarLoader();
   render();
 

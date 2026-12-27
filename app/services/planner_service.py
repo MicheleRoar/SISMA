@@ -293,6 +293,7 @@ def _bridge_genres_from_results(
 # Enough candidates to cover a slot even with short tracks: the playlist is then cut by real length
 SHORT_TRACK_MINUTES = 3.0
 TYPICAL_MINUTES = 3.7
+FAMILIAR = 35  # popularity from which a track is worth playing instead of a repetition
 MAX_TRACKS_PER_SLOT = 300
 
 
@@ -769,9 +770,7 @@ class PlannerService:
         df["popularity"] = pd.to_numeric(df.get("popularity", 0), errors="coerce").fillna(0.0)
 
         # Keep match first, popularity second.
-        if "luck" in df.columns:
-            df = df.sort_values(["plays", "luck"], kind="stable").reset_index(drop=True)
-        elif "plays" in df.columns:
+        if "plays" in df.columns:
             df = df.sort_values(["plays", "match", "popularity"], ascending=[True, False, False]).reset_index(drop=True)
         else:
             df = df.sort_values(["match", "popularity"], ascending=[False, False]).reset_index(drop=True)
@@ -882,7 +881,8 @@ class PlannerService:
 
         # The rest of the pool only fills what is still missing, in pass 2
         first = pool_df[pool_df["level"] == 0] if "level" in pool_df.columns else pool_df
-        buckets = self._split_popularity_buckets(first)
+        # A drawn pool is already in the right order: no quota for each popularity
+        buckets = {} if "luck" in pool_df.columns else self._split_popularity_buckets(first)
         bucket_order = self._bucket_quota_for_k(k)
 
         excluded = exclude_by_day or {}
@@ -1187,11 +1187,15 @@ class PlannerService:
 
         # Within a level, tracks that never play in the other slots of the plan come first,
         # then they are drawn. Outside the limits (2 and 4) the closest still come first.
+        # Levels 0 and 1 differ only in popularity: a new track of level 1 beats one already
+        # heard, unless few people know it.
         plays = Counter(t for ids in (exclude_by_day or {}).values() for t in ids)
         plays.update(recent or ())
         if master_pool is not None and not master_pool.empty:
             master_pool["plays"] = master_pool["track_id"].map(plays).fillna(0)
-            keys = ["level", "plays"]
+            familiar = (master_pool["level"] == 0) | ((master_pool["level"] == 1) & (master_pool["popularity"] >= FAMILIAR))
+            master_pool["block"] = master_pool["level"].where(~familiar, 0)
+            keys = ["block", "plays", "level"]
             if variation is not None:
                 inside = master_pool["level"].isin([0, 1, 3])
                 master_pool["luck"] = -master_pool["match"].astype(float)
