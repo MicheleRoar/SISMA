@@ -78,3 +78,11 @@ def test_the_counts_are_what_really_happens(tmp_path):
     then = client.post("/planner/api/genres/of_track", json={"discovery": {**slot, **state["calendar"][slot["slot_key"]]}, "track_id": track}).json
     assert then["total"] == cost["total"] - cost["genres"][0]["count"]
     assert client.post("/planner/api/genres/choose", json={"action": "add", "genre": "rock", "scope": "boh"}).status_code == 400
+
+
+def test_choices_written_by_somebody_else_are_not_lost(tmp_path):
+    open_app, other = GenreRules(tmp_path / "genre_rules.json"), GenreRules(tmp_path / "genre_rules.json")
+    other.choose("add", "soft rock")
+    open_app.choose("exclude", "punk")
+    assert {c["genre"] for c in open_app.choices()} == {"soft rock", "punk"}
+    assert open_app.choices() == other.choices()

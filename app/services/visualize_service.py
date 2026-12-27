@@ -91,6 +91,10 @@ class VisualizeService:
     def columns(self) -> bytes:
         return b"".join(col.tobytes() for _, col in self._columns)
 
+    def rows_of(self, track_ids: List[str]) -> List[int]:
+        at = {t: row for row, t in enumerate(self.df["track_id"])} if track_ids else {}
+        return [at[t] for t in track_ids if t in at]
+
     def names(self, rows: List[int]) -> List[dict]:
         rows = [int(r) for r in rows[:MAX_NAMES] if 0 <= int(r) < self.n]
         return [{

@@ -652,6 +652,7 @@
                 <td class="cell-title"><div class="cell-song">
                   <a class="cover" data-cover="{{ r.get('track_id','') }}" href="https://open.spotify.com/track/{{ r.get('track_id','') }}" target="_blank" rel="noopener" title="Apri su Spotify" tabindex="-1" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></a>
                   <a class="song-link" href="https://open.spotify.com/track/{{ r.get('track_id','') }}" target="_blank" rel="noopener" title="Apri su Spotify">{{ r.get("track_name","") }}</a>
+                  <button type="button" class="star" data-star="{{ r.get('track_id','') }}" data-star-name="{{ r.get('track_name','') }}" aria-label="Preferito"></button>
                 </div></td>
                 <td class="cell-text">{{ r.get("artists","") }}</td>
                 <td class="cell-text">{{ r.get("track_genre","") }}</td>
@@ -729,6 +730,7 @@
       syncDatasetUrl();
     })();
   </script>
+  <script src="{{ url_for('static', filename='js/favorites.js') }}"></script>
   <script src="{{ url_for('static', filename='js/planner_panel_persist.js') }}"></script>
   <script src="{{ url_for('static', filename='js/main.js') }}"></script>
   <script src="{{ url_for('static', filename='js/discovery_to_planner.js') }}"></script>

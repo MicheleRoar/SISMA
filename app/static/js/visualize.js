@@ -605,26 +605,33 @@
   // ---------- songs ----------
   let order = "top", songTicket = 0;
   async function songs() {
-    const mine = ++songTicket, rows = [];
+    const mine = ++songTicket, rows = [], starred = order === "starred";
     for (let i = 0; i < N; i++) if (now.member[i]) rows.push(i);
     if (order === "top") rows.sort((a, b) => col.popularity[b] - col.popularity[a]);
     else for (let i = 0; i < Math.min(15, rows.length); i++) { const j = i + Math.floor(Math.random() * (rows.length - i)); [rows[i], rows[j]] = [rows[j], rows[i]]; }
     try {
-      const list = rows.length ? await (await api(`names?rows=${rows.slice(0, 15).join(",")}`)).json() : [];
+      const list = starred ? await (await api("favorites")).json()
+        : rows.length ? await (await api(`names?rows=${rows.slice(0, 15).join(",")}`)).json() : [];
       if (mine !== songTicket) return;
       const body = $("vzSongs");
       body.replaceChildren();
-      if (!list.length) el(el(body, "tr"), "td", "", "Nessuna canzone rispetta tutte le scelte: allarga un limite.").colSpan = 8;
+      $("vzSongsTitle").textContent = starred ? "I tuoi preferiti" : "Chi c'è nel pool";
+      if (!list.length) el(el(body, "tr"), "td", "", starred ? "Nessun preferito: clicca la stella accanto a un brano." : "Nessuna canzone rispetta tutte le scelte: allarga un limite.").colSpan = 9;
       for (const s of list) {
-        const tr = el(body, "tr"), a = el(el(tr, "td"), "a", "", s.name);
+        const tr = el(body, "tr");
+        el(tr, "td").append(SismaStars.button(s.id, s.name));
+        const title = el(tr, "td"), a = el(title, "a", "", s.name);
+        if (starred && !now.member[s.row]) el(title, "small", "", "Fuori da questa selezione");
         a.href = `https://open.spotify.com/track/${encodeURIComponent(s.id)}`; a.target = "_blank"; a.rel = "noopener";
         for (const v of [s.artists, s.genres.join(", "), s.year || "—", s.bpm, `${pct(s.energy)}%`, `${pct(s.valence)}%`, s.popularity]) el(tr, "td", "", v);
       }
+      SismaStars.paint(body);
     } catch (e) { fail(e); }
   }
-  const pick = (kind) => () => { order = kind; $("vzTop").setAttribute("aria-pressed", String(kind === "top")); $("vzRandom").setAttribute("aria-pressed", String(kind === "random")); songs(); };
+  const pick = (kind) => () => { order = kind; $("vzTop").setAttribute("aria-pressed", String(kind === "top")); $("vzRandom").setAttribute("aria-pressed", String(kind === "random")); $("vzStarred").setAttribute("aria-pressed", String(kind === "starred")); songs(); };
   $("vzTop").onclick = pick("top");
   $("vzRandom").onclick = pick("random");
+  $("vzStarred").onclick = pick("starred");
 
   // ---------- time slots: presets, then the ones saved in the Planner ----------
   function daysOf(weekdays) {

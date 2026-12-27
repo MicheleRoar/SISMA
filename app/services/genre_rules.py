@@ -32,12 +32,23 @@ class GenreRules:
     def __init__(self, path: Path):
         self.path = Path(path)
         self._lock = threading.Lock()
+        self._stamp: Optional[int] = None
+        # {"add" | "exclude": {scope: [genres]}}
+        self._rules: Dict[str, Dict[str, List[str]]] = {a: {} for a in ACTIONS}
+        self._read()
+
+    def _read(self) -> None:
+        """Takes the file again if somebody else wrote it, so that no choice is lost."""
         try:
+            stamp = self.path.stat().st_mtime_ns
+            if stamp == self._stamp:
+                return
             saved = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            saved = {}
-        # {"add" | "exclude": {scope: [genres]}}
-        self._rules: Dict[str, Dict[str, List[str]]] = {a: dict(saved.get(a) or {}) for a in ACTIONS} if isinstance(saved, dict) else {a: {} for a in ACTIONS}
+            return
+        self._stamp = stamp
+        if isinstance(saved, dict):
+            self._rules = {a: dict(saved.get(a) or {}) for a in ACTIONS}
 
     def choose(self, action: str, genre: str, scope: str = ALL) -> None:
         """The last choice wins: it cancels the opposite one, everywhere if it is for all."""
@@ -46,6 +57,7 @@ class GenreRules:
             raise ValueError("Scelta non valida.")
         opposite = "exclude" if action == "add" else "add"
         with self._lock:
+            self._read()
             for s in list(self._rules[opposite]) if scope == ALL else [scope]:
                 self._drop(opposite, genre, s)
             mine = self._rules[action].setdefault(scope, [])
@@ -55,6 +67,7 @@ class GenreRules:
 
     def undo(self, action: str, genre: str, scope: str = ALL) -> None:
         with self._lock:
+            self._read()
             self._drop(action, genre.strip().lower(), scope)
             self._save()
 
@@ -70,12 +83,17 @@ class GenreRules:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self._rules, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, self.path)
+        self._stamp = self.path.stat().st_mtime_ns
 
     def choices(self) -> List[Dict[str, str]]:
+        with self._lock:
+            self._read()
         return [{"action": a, "genre": g, "scope": s} for a in ACTIONS for s, genres in self._rules[a].items() for g in genres]
 
     def apply(self, slots: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """The calendar with the choices inside each slot, and the name they go by."""
+        with self._lock:
+            self._read()
         out = []
         for slot in slots:
             key, discovery = slot_key(slot["rule"]), slot["discovery"]

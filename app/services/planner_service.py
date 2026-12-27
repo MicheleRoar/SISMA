@@ -960,6 +960,7 @@ class PlannerService:
         exclude_by_day: Optional[Dict[str, Set[str]]],
         plays: Counter,
         variation: Optional[int] = None,
+        starred: Optional[Set[str]] = None,
     ) -> pd.DataFrame:
         """Italian tracks for this slot: inside the limits first, then the closest ones."""
         df = self.rec.df
@@ -978,6 +979,7 @@ class PlannerService:
         pool["bpm"] = pd.to_numeric(pool["tempo"], errors="coerce").round()  # as the other pools: the order needs it
         pool["plays"] = pool["track_id"].map(plays).fillna(0)
         pool["step"] = np.ceil(excess / 0.05)  # equally close, within 5 points
+        pool.loc[(pool["step"] == 0) & pool["track_id"].isin(starred or set()), "plays"] = -1
         pool = pool[~pool["track_id"].isin(exclude_track_ids)]
         pool["luck"] = -pool["popularity"].astype(float)
         if variation is not None:
@@ -1075,6 +1077,8 @@ class PlannerService:
         slot_id: str = "slot",
     ) -> Dict[str, Any]:
         """
+        k: how many tracks the pool is prepared for, not how many are returned.
+
         Returns a candidate list for one selected slot/day, without distributing
         tracks across multiple days.
 
@@ -1110,7 +1114,8 @@ class PlannerService:
                 },
             }
 
-        candidate_df = master_pool.head(int(k)).copy()
+        # All those that respect limits and genres, best match first: the page searches in them
+        candidate_df = master_pool[master_pool["level"].isin([0, 1])].sort_values("match", ascending=False, kind="stable")
         tracks = _df_to_tracks_payload(candidate_df, self._minutes)
 
         report: Dict[str, Any] = {
@@ -1153,12 +1158,15 @@ class PlannerService:
         minutes: Optional[int] = None,
         exclude_by_day: Optional[Dict[str, Set[str]]] = None,
         recent: Optional[Set[str]] = None,
+        favorites: Optional[Set[str]] = None,
         variation: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Generate playlists for multiple days for a single slot.
 
         recent: tracks of the plan being replaced, used only when the others are over.
+        favorites: first of all where they respect limits and genres, unless the plan
+        already plays them in another slot.
         variation: another number, other tracks. None: always the same, best match first.
 
         New behavior:
@@ -1190,11 +1198,14 @@ class PlannerService:
         # Levels 0 and 1 differ only in popularity: a new track of level 1 beats one already
         # heard, unless few people know it.
         plays = Counter(t for ids in (exclude_by_day or {}).values() for t in ids)
+        starred = set(favorites or ()) - set(plays)
         plays.update(recent or ())
         if master_pool is not None and not master_pool.empty:
             master_pool["plays"] = master_pool["track_id"].map(plays).fillna(0)
             familiar = (master_pool["level"] == 0) | ((master_pool["level"] == 1) & (master_pool["popularity"] >= FAMILIAR))
             master_pool["block"] = master_pool["level"].where(~familiar, 0)
+            wanted = master_pool["level"].isin([0, 1]) & master_pool["track_id"].isin(starred)
+            master_pool.loc[wanted, ["block", "plays"]] = -1
             keys = ["block", "plays", "level"]
             if variation is not None:
                 inside = master_pool["level"].isin([0, 1, 3])
@@ -1210,7 +1221,7 @@ class PlannerService:
         if share:
             playlists_by_day = self._distribute_with_italian_share(
                 master_pool,
-                self._italian_pool(req, exclude_track_ids_global, exclude_by_day, plays, variation),
+                self._italian_pool(req, exclude_track_ids_global, exclude_by_day, plays, variation, starred),
                 share=share,
                 classic_share=classic,
                 day_isos=day_isos,
@@ -1310,10 +1321,11 @@ class PlannerService:
         window_start_iso: Optional[str] = None,
         exclude_by_day: Optional[Dict[str, Set[str]]] = None,
         recent: Optional[Set[str]] = None,
+        favorites: Optional[Set[str]] = None,
         variation: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
-        recent, variation: see generate_for_discovery_payload.
+        recent, favorites, variation: see generate_for_discovery_payload.
         exclude_by_day: {"YYYY-MM-DD": track ids of the other slots of that day}
 
         Build a complete planner slot package for the frontend.
@@ -1403,6 +1415,7 @@ class PlannerService:
             minutes=slot_minutes if slot_minutes > 0 else None,
             exclude_by_day=exclude_by_day,
             recent=recent,
+            favorites=favorites,
             variation=variation,
             seed=_stable_int_seed("plan", rule_id, startDateISO),
             slot_id=rule_id,

@@ -9,6 +9,7 @@ import pandas as pd
 from collections import Counter
 from flask import Blueprint, current_app, jsonify, render_template, request
 
+from app.services.covers import TRACK_ID
 from app.services.flow import normalize_flow, order_playlist
 from app.services.presets import PRESETS
 from app.services.genre_builder import search_genres
@@ -33,6 +34,19 @@ def api_region_genres():
 def api_covers():
     ids = (request.args.get("ids") or "").split(",")[:50]
     return jsonify(current_app.config["COVERS"].get(ids))
+
+
+@bp.route("/api/favorites", methods=["GET", "POST"])
+def api_favorites():
+    """POST {track_id, starred: bool}"""
+    favorites = current_app.config["FAVORITES"]
+    if request.method == "POST":
+        payload = request.get_json(silent=True) or {}
+        track_id = str(payload.get("track_id") or "")
+        if not TRACK_ID.fullmatch(track_id):
+            return jsonify({"error": "Brano non valido."}), 400
+        favorites.set(track_id, bool(payload.get("starred")))
+    return jsonify({"ids": favorites.ids()})
 
 
 # ----------------------------

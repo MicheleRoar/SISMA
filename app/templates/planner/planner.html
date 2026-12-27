@@ -119,6 +119,7 @@
               <div><strong id="trackTitle"></strong><span id="trackSub"></span></div>
             </div>
             <div class="track-actions">
+              <button type="button" class="quiet star" id="btnStar" data-star="" data-star-text="1">Preferito</button>
               <button type="button" class="btn secondary" id="btnReplaceTrack">Sostituisci</button>
               <button type="button" class="quiet" id="btnRemoveTrack">Togli</button>
               <button type="button" class="quiet" id="btnExcludeGenre">Escludi genere</button>
@@ -150,7 +151,7 @@
             <p class="soft" id="candidateResultsCount" role="status"></p>
             <div class="candidates-list">
               <table>
-                <thead><tr><th>Brano</th><th>BPM</th><th>Energia</th><th>Mood</th><th>Dance</th><th>Genere</th><th><span class="visually-hidden">Azione</span></th></tr></thead>
+                <thead><tr><th>Brano</th><th>BPM</th><th>Energia</th><th>Mood</th><th>Dance</th><th>Popolarità</th><th>Genere</th><th><span class="visually-hidden">Azione</span></th></tr></thead>
                 <tbody id="candidateResultsBody"></tbody>
               </table>
             </div>
@@ -230,6 +231,7 @@
     </form>
   </dialog>
 
+  <script src="{{ url_for('static', filename='js/favorites.js') }}"></script>
   <script src="{{ url_for('static', filename='js/planner.js') }}"></script>
   <script src="{{ url_for('static', filename='js/spotify.js') }}"></script>
 </body>

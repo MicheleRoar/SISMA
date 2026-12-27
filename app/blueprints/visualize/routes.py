@@ -4,7 +4,7 @@ from __future__ import annotations
 from flask import Blueprint, Response, current_app, jsonify, render_template, request
 
 from app.services.presets import PRESETS
-from app.services.visualize_service import service_for
+from app.services.visualize_service import service_for, MAX_NAMES
 
 bp = Blueprint("visualize", __name__, url_prefix="/visualizer")
 
@@ -53,3 +53,11 @@ def api_pool():
 def api_names():
     rows = [int(r) for r in request.args.get("rows", "").split(",") if r.isdigit()]
     return jsonify(service_for(current_app).names(rows))
+
+
+@bp.get("/api/favorites")
+def api_favorites():
+    """The starred tracks, the last one first."""
+    service = service_for(current_app)
+    rows = service.rows_of(current_app.config["FAVORITES"].ids())
+    return jsonify([song for i in range(0, len(rows), MAX_NAMES) for song in service.names(rows[i:i + MAX_NAMES])])

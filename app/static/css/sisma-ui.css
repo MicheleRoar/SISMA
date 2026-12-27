@@ -261,3 +261,15 @@ html[data-theme="sisma"] body {font-size:16px;line-height:1.45;background:var(--
  .loading-screen:not(.is-hidden) canvas {animation:loader-breathe 1.6s ease-in-out infinite alternate!important}
 }
 @keyframes loader-breathe {from {opacity:1} to {opacity:.45}}
+
+/* Favourite tracks */
+.star {flex:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:40px;min-height:40px;padding:0;border:0;border-radius:9px;background:none;color:var(--muted);cursor:pointer}
+.star.quiet {min-height:44px;padding:0 12px;color:#d6dadc}
+.star:hover {color:var(--text);background:#1f262b}
+.star svg,.star-mark svg {display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.star[aria-pressed="true"],.star-mark {color:var(--accent)}
+:is(.star[aria-pressed="true"],.star-mark) svg {fill:currentColor}
+.star:focus-visible {outline:2px solid var(--accent,#d9ff65);outline-offset:2px}
+.star-mark svg {width:15px;height:15px}
+.star-mark[hidden] {display:none}
+.cell-song > .star {margin-left:auto}

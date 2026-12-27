@@ -197,3 +197,5 @@
  .slot {padding:20px 14px}
  .plan-actions {width:100%}
 }
+.candidate-action {white-space:nowrap;text-align:right}
+.candidate-action .star {vertical-align:middle;margin-right:6px}

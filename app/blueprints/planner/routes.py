@@ -371,6 +371,7 @@ def api_prepare_plan():
             window_start_iso=str(window_start_iso).strip() if window_start_iso else None,
             exclude_by_day=exclude_by_day,
             recent=_as_set_str(payload.get("recent")),
+            favorites=set(current_app.config["FAVORITES"].ids()),
             variation=secrets.randbelow(1_000_000_000),  # other tracks every time
         )
 

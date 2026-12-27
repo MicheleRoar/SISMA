@@ -724,7 +724,9 @@
       row.dataset.track = t.track_id;
       const text = el("span", "track-text");
       text.append(el("strong", "", title), el("span", "", safeText(t.artist, "")));
-      row.append(el("span", "track-at", clock(start + at / 60)), text, el("span", "track-bpm", bpms[i] == null ? "—" : String(Math.round(bpms[i]))));
+      const mark = el("span", "star-mark");
+      mark.dataset.starMark = t.track_id;
+      row.append(el("span", "track-at", clock(start + at / 60)), text, mark, el("span", "track-bpm", bpms[i] == null ? "—" : String(Math.round(bpms[i]))));
       row.addEventListener("click", pick);
       list.append(row);
       at += seconds(t);
@@ -742,6 +744,8 @@
     });
     const t = tracks.find((x) => x.track_id === trackId);
     $("trackNow").hidden = !t;
+    $("btnStar").dataset.star = t?.track_id || "";
+    SismaStars.paint();
     if (!t) return;
     $("trackTitle").textContent = safeText(t.title, "(senza titolo)");
     $("trackSub").textContent = `${safeText(t.artist, "Artista sconosciuto")}. ${number(t.bpm) == null ? "—" : Math.round(t.bpm)} BPM, energia ${percent(number(t.energy))}, mood ${percent(number(t.valence))}`;
@@ -1039,9 +1043,9 @@
 
   function renderCandidates() {
     if (!candidateMode) return;
-    const query = $("candidateSearch").value.trim().toLowerCase(), sort = $("candidateSort").value;
+    const query = plain($("candidateSearch").value.trim()), sort = $("candidateSort").value;
     const found = candidateRows.filter((t) => {
-      if (query && ![t.title, t.artist, t.genre].join(" ").toLowerCase().includes(query)) return false;
+      if (query && !plain([t.title, t.artist, t.genre].join(" ")).includes(query)) return false;
       return FILTERS.every(([min, max, key, scale]) => {
         const lo = number($(min).value), hi = number($(max).value), v = number(t[key]);
         return (lo == null || (v != null && v * scale >= lo)) && (hi == null || (v != null && v * scale <= hi));
@@ -1049,10 +1053,14 @@
     });
     const down = sort === "match" || sort === "popularity" ? -1 : 1;
     found.sort((a, b) => down * ((number(a[sort]) ?? down * -Infinity) - (number(b[sort]) ?? down * -Infinity)) || 0);
-    $("candidateResultsCount").textContent = found.length ? `${found.length} ${found.length === 1 ? "brano" : "brani"} dentro i limiti della fascia` : candidateRows.length ? "Nessun brano con questi filtri." : "Nessun altro brano dentro i limiti della fascia.";
+    const shown = found.slice(0, 100), planned = query && !found.length ? plannedTrack(query) : null;
+    $("candidateResultsCount").textContent = found.length ? `${found.length} ${found.length === 1 ? "brano" : "brani"} dentro i limiti della fascia${found.length > shown.length ? `. Qui i primi ${shown.length}: cerca per trovare gli altri` : ""}`
+      : planned ? `“${planned.title}” è già nel piano: ${planned.where}.`
+      : query && candidateRows.length ? "Nessun brano con questi filtri tra quelli che rispettano limiti e generi della fascia."
+      : candidateRows.length ? "Nessun brano con questi filtri." : "Nessun altro brano dentro i limiti della fascia.";
     const body = $("candidateResultsBody");
     body.replaceChildren();
-    for (const t of found) {
+    for (const t of shown) {
       const tr = el("tr"), name = el("td", "candidate-name");
       name.append(el("strong", "", safeText(t.title, "—")), el("span", "", safeText(t.artist, "—")));
       const button = el("button", "btn secondary", candidateMode === "replace" ? "Scegli" : "Aggiungi");
@@ -1060,11 +1068,26 @@
       button.setAttribute("aria-label", `${button.textContent} ${safeText(t.title, "")}`);
       button.addEventListener("click", () => useCandidate(t));
       const action = el("td");
-      action.append(button);
+      action.className = "candidate-action";
+      action.append(SismaStars.button(t.track_id, safeText(t.title, "")), button);
       tr.append(name, el("td", "", number(t.bpm) == null ? "—" : String(Math.round(t.bpm))), el("td", "", percent(number(t.energy))),
-        el("td", "", percent(number(t.valence))), el("td", "", percent(number(t.danceability))), el("td", "candidate-genre", safeText(t.genre, "—")), action);
+        el("td", "", percent(number(t.valence))), el("td", "", percent(number(t.danceability))), el("td", "", number(t.popularity) == null ? "—" : String(Math.round(t.popularity))), el("td", "candidate-genre", safeText(t.genre, "—")), action);
       body.append(tr);
     }
+    SismaStars.paint(body);
+  }
+
+  // Search without accents, and with either apostrophe
+  const plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’‘`]/g, "'").toLowerCase();
+
+  function plannedTrack(query) {
+    for (const slot of Object.values(slots)) {
+      for (const [day, list] of Object.entries(slot.playlistsByDay || {})) {
+        const t = list.find((x) => plain(`${x.title} ${x.artist}`).includes(query));
+        if (t) return { title: safeText(t.title, ""), where: `${slot.name}, ${new Date(`${day}T12:00`).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })}` };
+      }
+    }
+    return null;
   }
 
   function useCandidate(track) {

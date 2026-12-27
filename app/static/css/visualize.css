@@ -90,9 +90,11 @@
 .vz-tip strong {display:block;color:var(--text);font-size:.875rem}
 .vz-tip[hidden] {display:none}
 .vz-songs {min-width:860px}
-.vz-songs td:first-child {font-weight:650}
+.vz-songs td:nth-child(2) {font-weight:650}
+.vz-songs td:first-child {width:44px;padding-right:0}
+.vz-songs small {display:block;font-weight:400;color:var(--muted)}
 .vz-songs a {color:inherit;text-decoration:none}.vz-songs a:hover {color:var(--accent)}
-.vz-songs td:nth-child(2),.vz-songs td:nth-child(3) {color:var(--muted)}
+.vz-songs td:nth-child(3),.vz-songs td:nth-child(4) {color:var(--muted)}
 @media(max-width:1200px) {.vz-hists {grid-template-columns:repeat(2,minmax(0,1fr))}.vz-pool {grid-template-columns:minmax(0,1fr);gap:26px}}
 @media(max-width:760px) {
  .visualize-page .wrap {padding:16px 14px 40px}.vz .card {padding:16px}.vz-hists {grid-template-columns:minmax(0,1fr)}

@@ -77,16 +77,17 @@
       </section>
 
       <section class="card">
-        <div class="card-line"><h2>Chi c'è nel pool</h2>
-          <div class="vz-actions"><button type="button" class="mini-btn" id="vzTop" aria-pressed="true">Le più note</button><button type="button" class="mini-btn" id="vzRandom" aria-pressed="false">A caso</button></div>
+        <div class="card-line"><h2 id="vzSongsTitle">Chi c'è nel pool</h2>
+          <div class="vz-actions"><button type="button" class="mini-btn" id="vzTop" aria-pressed="true">Le più note</button><button type="button" class="mini-btn" id="vzRandom" aria-pressed="false">A caso</button><button type="button" class="mini-btn" id="vzStarred" aria-pressed="false">Preferiti</button></div>
         </div>
         <div class="vz-scroll"><table class="vz-songs">
-          <thead><tr><th>Brano</th><th>Artista</th><th>Generi</th><th>Anno</th><th>BPM</th><th>Energia</th><th>Mood</th><th>Popolarità</th></tr></thead>
+          <thead><tr><th><span class="sr-only">Preferito</span></th><th>Brano</th><th>Artista</th><th>Generi</th><th>Anno</th><th>BPM</th><th>Energia</th><th>Mood</th><th>Popolarità</th></tr></thead>
           <tbody id="vzSongs"></tbody>
         </table></div>
       </section>
     </main>
   </div>
+  <script src="{{ url_for('static', filename='js/favorites.js') }}"></script>
   <script>window.SISMA_PRESETS = {{ presets | tojson }};</script>
   <script src="{{ url_for('static', filename='js/visualize.js') }}"></script>
 </body>
