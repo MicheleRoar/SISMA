@@ -104,3 +104,51 @@
 .vz-chips .vz-more {border-style:dashed;color:var(--accent)}
 .vz-slots .vz-waiting td {padding:18px 12px;color:var(--muted)}
 .vz-slots .vz-waiting {cursor:default}
+
+/* One song and its slots */
+.vz-find {position:relative;max-width:620px;margin:14px 0 8px}
+.vz-find input {width:100%;box-sizing:border-box;height:46px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);font-size:1rem}
+.vz-find ul {position:absolute;z-index:20;inset:calc(100% + 6px) 0 auto;margin:0;padding:6px;list-style:none;border:1px solid var(--line);border-radius:12px;background:#1d2429;box-shadow:0 12px 35px #0008}
+.vz-find ul[hidden] {display:none}
+.vz-find button {display:grid;gap:2px;width:100%;padding:9px 12px;border:0;border-radius:8px;background:none;color:var(--text);font-size:.9375rem;text-align:left;cursor:pointer}
+.vz-find button:is(:hover,:focus-visible) {background:#2a3238}
+.vz-find button span {font-size:.8125rem;color:var(--muted)}
+#vzFindNote {margin:0}
+#vzFindNote:empty {display:none}
+#vzWhere {display:grid;gap:12px;margin-top:10px}
+#vzWhere[hidden] {display:none}
+.vz-song {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 16px;border-radius:12px;background:#1b2126}
+.vz-song > div {display:grid;gap:3px;min-width:0;font-size:.875rem;color:#c9ced2}
+.vz-song a {font-size:1.125rem;font-weight:700;color:var(--text);text-decoration:none}
+.vz-song a:hover {color:var(--accent)}
+.vz-where {display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.vz-where li {display:grid}
+.vz-where li {grid-template-rows:1fr auto;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.vz-where li > button:first-child {display:grid;align-content:start;gap:3px;padding:12px 14px;border:0;background:none;color:var(--text);font-size:.8125rem;text-align:left;cursor:pointer}
+.vz-where li > button:first-child:hover {background:#1b2126}
+.vz-where li.is-in {border-color:var(--accent);background:#1d2620}
+.vz-where li.is-in > button:first-child:hover {background:#243026}
+.vz-where .mini-btn {justify-self:start;margin:0 10px 10px;padding:6px 12px;color:var(--text)}
+.vz-where strong {font-size:.9375rem}
+.vz-where span {color:var(--muted)}
+.vz-where em {margin-top:3px;font-style:normal;color:#ffb38a}
+#vzWhere summary {width:max-content;padding:8px 0;color:var(--muted);font-weight:600;cursor:pointer}
+#vzWhere details .vz-where {margin-top:6px}
+
+/* Presets and Planner slots: two groups of the same table */
+.vz-slots tbody tr.vz-group,.vz-slots tbody tr.vz-group:hover {cursor:default;background:none}
+.vz-slots .vz-group th {padding:16px 12px 10px;font-size:1rem;font-weight:700;color:var(--text);white-space:normal}
+.vz-slots .vz-group:not(:first-child) th {padding-top:44px}
+.vz-slots .vz-group span {margin-left:12px;font-size:.8125rem;font-weight:400;color:var(--muted)}
+.vz-where em.is-hand {color:var(--accent)}
+.vz-song > .vz-song-tools {flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+.vz-out {margin:0;color:#ffb38a}
+.vz-genre {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:12px 16px;border:1px dashed #60676c;border-radius:12px;font-size:.875rem}
+.vz-genre .mini-btn,.vz-song .mini-btn {color:var(--text)}
+#vzFindNote {color:#c9ced2}
+.vz-choice {display:block;padding:4px 0;border:0;background:none;color:var(--accent);font-size:.8125rem;text-align:left;cursor:pointer}
+@media(max-width:760px) {.vz-song {flex-direction:column;align-items:flex-start}}
+.vz-songs td {vertical-align:middle}
+.vz-songs .cell-song > div {min-width:0}
+.vz-song .vz-song-text {flex:1}
+.vz-song .cover {width:72px;height:72px}

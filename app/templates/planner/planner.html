@@ -122,6 +122,7 @@
               <button type="button" class="quiet star" id="btnStar" data-star="" data-star-text="1">Preferito</button>
               <button type="button" class="btn secondary" id="btnReplaceTrack">Sostituisci</button>
               <button type="button" class="quiet" id="btnRemoveTrack">Togli</button>
+              <button type="button" class="quiet" id="btnExcludeTrack">Escludi brano</button>
               <button type="button" class="quiet" id="btnExcludeGenre">Escludi genere</button>
               <a class="quiet accent" id="trackSpotify" target="_blank" rel="noopener">Apri su Spotify</a>
             </div>
@@ -195,6 +196,17 @@
         <button type="button" class="btn secondary" id="genreClose">Chiudi</button>
         <button type="button" class="btn" id="genreApply" hidden></button>
       </div>
+    </div>
+  </dialog>
+
+  <dialog id="songDialog" class="calendar-dialog" aria-labelledby="songTitle">
+    <h2 id="songTitle"></h2>
+    <p>Sparisce dal piano e non viene più scelto. Per riammetterlo cercalo nel Visualizer, in “Dove va questa canzone?”.</p>
+    <p class="calendar-warning" id="songError" role="alert" hidden></p>
+    <div class="song-choices">
+      <button type="button" class="btn secondary" id="songSlot"></button>
+      <button type="button" class="btn secondary" id="songAll">Da tutto SISMA</button>
+      <button type="button" class="quiet" id="songCancel">Annulla</button>
     </div>
   </dialog>
 

@@ -605,33 +605,43 @@
   // ---------- songs ----------
   let order = "top", songTicket = 0;
   async function songs() {
-    const mine = ++songTicket, rows = [], starred = order === "starred";
+    const mine = ++songTicket, rows = [], starred = order === "starred", chosen = order === "choices";
     for (let i = 0; i < N; i++) if (now.member[i]) rows.push(i);
     if (order === "top") rows.sort((a, b) => col.popularity[b] - col.popularity[a]);
     else for (let i = 0; i < Math.min(15, rows.length); i++) { const j = i + Math.floor(Math.random() * (rows.length - i)); [rows[i], rows[j]] = [rows[j], rows[i]]; }
     try {
       const list = starred ? await (await api("favorites")).json()
+        : chosen ? await (await api("song_choices")).json()
         : rows.length ? await (await api(`names?rows=${rows.slice(0, 15).join(",")}`)).json() : [];
       if (mine !== songTicket) return;
       const body = $("vzSongs");
       body.replaceChildren();
-      $("vzSongsTitle").textContent = starred ? "I tuoi preferiti" : "Chi c'è nel pool";
-      if (!list.length) el(el(body, "tr"), "td", "", starred ? "Nessun preferito: clicca la stella accanto a un brano." : "Nessuna canzone rispetta tutte le scelte: allarga un limite.").colSpan = 9;
+      $("vzSongsTitle").textContent = starred ? "I tuoi preferiti" : chosen ? "Aggiunte ed escluse da te" : "Chi c'è nel pool";
+      if (!list.length) el(el(body, "tr"), "td", "", starred ? "Nessun preferito: clicca la stella accanto a un brano." : chosen ? "Nessuna: cerca una canzone in “Dove va questa canzone?” per aggiungerla a una fascia o escluderla." : "Nessuna canzone rispetta tutte le scelte: allarga un limite.").colSpan = 9;
       for (const s of list) {
         const tr = el(body, "tr");
         el(tr, "td").append(SismaStars.button(s.id, s.name));
-        const title = el(tr, "td"), a = el(title, "a", "", s.name);
+        const cell = el(el(tr, "td"), "div", "cell-song");
+        cell.append(SismaCovers.link(s.id));
+        const title = el(cell, "div"), a = el(title, "a", "", s.name);
+        if (chosen) {
+          const b = el(title, "button", "vz-choice", s.choices.map((c) => `${c.action === "add" ? "Aggiunta a" : "Esclusa da"} ${c.scope === "*" ? "tutto SISMA" : c.scope.split("|").slice(0, 2).join(", ")}`).join(" · ") + ". Cambia");
+          b.type = "button";
+          b.onclick = () => { where(s); $("vzFind").scrollIntoView({ behavior: "smooth", block: "center" }); };
+        }
         if (starred && !now.member[s.row]) el(title, "small", "", "Fuori da questa selezione");
         a.href = `https://open.spotify.com/track/${encodeURIComponent(s.id)}`; a.target = "_blank"; a.rel = "noopener";
         for (const v of [s.artists, s.genres.join(", "), s.year || "—", s.bpm, `${pct(s.energy)}%`, `${pct(s.valence)}%`, s.popularity]) el(tr, "td", "", v);
       }
       SismaStars.paint(body);
+      SismaCovers.watch(body);
     } catch (e) { fail(e); }
   }
-  const pick = (kind) => () => { order = kind; $("vzTop").setAttribute("aria-pressed", String(kind === "top")); $("vzRandom").setAttribute("aria-pressed", String(kind === "random")); $("vzStarred").setAttribute("aria-pressed", String(kind === "starred")); songs(); };
+  const pick = (kind) => () => { order = kind; $("vzTop").setAttribute("aria-pressed", String(kind === "top")); $("vzRandom").setAttribute("aria-pressed", String(kind === "random")); $("vzStarred").setAttribute("aria-pressed", String(kind === "starred")); $("vzChoices").setAttribute("aria-pressed", String(kind === "choices")); songs(); };
   $("vzTop").onclick = pick("top");
   $("vzRandom").onclick = pick("random");
   $("vzStarred").onclick = pick("starred");
+  $("vzChoices").onclick = pick("choices");
 
   // ---------- time slots: presets, then the ones saved in the Planner ----------
   function daysOf(weekdays) {
@@ -641,11 +651,11 @@
     return inRow ? `${names[days[0]]}–${names[days.at(-1)]}` : days.map((d) => names[d]).join(", ");
   }
   function slotList() {
-    const list = window.SISMA_PRESETS.map((p) => ({ id: `preset:${p}`, name: p.split(" (")[0], note: "Preset", discovery: { preset: p } }));
+    const list = window.SISMA_PRESETS.map((p) => ({ id: `preset:${p}`, name: p.split(" (")[0], group: "Preset", discovery: { preset: p } }));
     try {
       const plan = JSON.parse(localStorage.getItem("sisma_planner_plan_v1") || "null");
       for (const [id, s] of Object.entries(plan?.slots || {})) {
-        if (s?.discovery && Object.keys(s.discovery).length) list.push({ id: `slot:${id}`, name: s.name || "Fascia", note: `Planner · ${daysOf(s.weekdays)} ${s.start}–${s.end}`, discovery: s.discovery });
+        if (s?.discovery && Object.keys(s.discovery).length) list.push({ id: `slot:${id}`, name: s.name || "Fascia", group: "Le fasce del tuo Planner", note: `${daysOf(s.weekdays)} ${s.start}–${s.end}${String(s.discovery.genres || "").trim() ? "" : ", tutti i generi"}`, discovery: s.discovery });
       }
     } catch (e) { console.error(e); }
     return list;
@@ -661,12 +671,20 @@
       return { ...s, ranges, total, playlists: playlists(member) };
     }));
     const top = Math.max(1, ...rows.map((r) => r.total)), body = $("vzSlots");
+    let group = null;
     for (const r of rows) {
+      if (r.group !== group) {
+        group = r.group;
+        const th = el(el(body, "tr", "vz-group"), "th", "", group);
+        th.colSpan = 7;
+        th.scope = "rowgroup";
+        el(th, "span", "", group === "Preset" ? "Solo i limiti: contano tutti i generi e anche i brani poco noti" : "Limiti più generi e popolarità della fascia, quindi meno canzoni");
+      }
       const tr = el(body, "tr");
       tr.dataset.id = r.id;
       const name = el(tr, "td"), b = el(name, "button", "", r.name);
       b.type = "button";
-      el(name, "small", "", r.note);
+      if (r.note) el(name, "small", "", r.note);
       const bar = el(el(tr, "td"), "div", "vz-bar");
       el(bar, "i").style.width = `${(r.total / top) * 70}%`;
       el(bar, "span", "", fmt(r.total));
@@ -680,6 +698,120 @@
       tr.onclick = () => open(r.name, r.discovery, r.id);
       tr.classList.toggle("is-active", r.id === now.id);
     }
+  }
+
+  // ---------- one song: in which slots of the calendar it can play ----------
+  let findTicket = 0, whereTicket = 0;
+  const findNote = $("vzFindNote").textContent;
+  async function find() {
+    const mine = ++findTicket, q = $("vzFind").value.trim(), box = $("vzFound");
+    if (q.length < 2) { box.hidden = true; $("vzFindNote").textContent = $("vzWhere").hidden ? findNote : ""; return; }
+    try {
+      const list = await (await api(`find?q=${encodeURIComponent(q)}`)).json();
+      if (mine !== findTicket) return;
+      box.replaceChildren();
+      for (const s of list) {
+        const b = el(el(box, "li"), "button");
+        b.type = "button";
+        el(b, "strong", "", s.name);
+        el(b, "span", "", `${s.artists}${s.year ? `, ${s.year}` : ""}`);
+        b.onclick = () => { findTicket++; box.hidden = true; $("vzFind").value = ""; where(s); };
+      }
+      box.hidden = !list.length;
+      $("vzFindNote").textContent = list.length ? "" : "Nessuna canzone trovata: non è nel catalogo, oppure è tra quelle tolte dai filtri di pulizia.";
+    } catch (e) { console.error(e); $("vzFindNote").textContent = "Non riesco a cercare. Controlla che SISMA sia acceso."; }
+  }
+  $("vzFind").addEventListener("input", debounce(find, 180));
+  $("vzFind").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") $("vzFound").hidden = true;
+    if (e.key === "Enter" && !$("vzFound").hidden) $("vzFound").querySelector("button")?.click();
+  });
+
+  // One click to change something about the song, then the slots are read again
+  function choice(parent, text, path, body, saved, song) {
+    const b = el(parent, "button", "mini-btn", text);
+    b.type = "button";
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await fetch(`/planner/api/${path}/choose`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        await where(song, saved);
+        if (order === "choices") songs();
+      } catch (e) { console.error(e); b.disabled = false; $("vzFindNote").textContent = "Non riesco a salvare. Controlla che SISMA sia acceso."; }
+    };
+    return b;
+  }
+
+  // With the star the genre doesn't count any more: other slots
+  let shownSong = null;
+  document.addEventListener("sisma:stars", (e) => {
+    if (shownSong && !$("vzWhere").hidden && e.detail === shownSong.id) where(shownSong);
+  });
+
+  async function where(song, saved = "") {
+    shownSong = song;
+    const mine = ++whereTicket, box = $("vzWhere");
+    $("vzFindNote").textContent = "Guardo tutte le fasce…";
+    try {
+      const { slots, genres, everywhere } = await (await api(`slots_of?track_id=${encodeURIComponent(song.id)}`)).json();
+      if (mine !== whereTicket) return;
+      box.replaceChildren();
+      const head = el(box, "div", "vz-song");
+      head.append(SismaCovers.link(song.id));
+      const text = el(head, "div", "vz-song-text"), a = el(text, "a", "", song.name);
+      a.href = `https://open.spotify.com/track/${encodeURIComponent(song.id)}`; a.target = "_blank"; a.rel = "noopener"; a.title = "Apri su Spotify";
+      el(text, "span", "", song.artists);
+      el(text, "span", "", `${song.bpm} BPM, energia ${pct(song.energy)}%, mood ${pct(song.valence)}%, danceability ${pct(song.danceability)}%, popolarità ${song.popularity}`);
+      el(text, "span", "", genres.join(", ") || "Senza genere");
+      const tools = el(head, "div", "vz-song-tools");
+      tools.append(SismaStars.button(song.id, song.name));
+      const set = (action, scope, undo) => ({ action, scope, undo, track_id: song.id });
+      if (everywhere) choice(tools, "Riammettila", "songs", set("exclude", "*", true), "Riammessa.", song);
+      else choice(tools, "Non usarla mai", "songs", set("exclude", "*", false), "Esclusa da tutto SISMA.", song);
+      if (everywhere) el(box, "p", "vz-out", "L'hai esclusa da tutto SISMA: non esce né in Discovery né nel Planner.");
+      const later = " Nel Planner vale da quando rigeneri la fascia o ricarichi il calendario.";
+      const kept = new Map(); // genre never wanted -> slots
+      for (const s of slots) for (const w of s.why) for (const g of w.genres || []) kept.set(g, (kept.get(g) || 0) + 1);
+      if (!everywhere) for (const [g, n] of kept) {
+        const line = el(box, "div", "vz-genre");
+        el(line, "span", "", `Il genere “${g}” è escluso in ${n} ${n === 1 ? "fascia" : "fasce"}, e con lui tutte le sue canzoni.`);
+        choice(line, `Riammetti ${g}`, "genres", { action: "allow", genre: g, scope: "*" }, `“${g}” riammesso in tutto il calendario.${later}`, song);
+      }
+      const yes = everywhere ? [] : slots.filter((s) => s.fits), near = everywhere ? [] : slots.filter((s) => s.why.length === 1), no = everywhere ? [] : slots.filter((s) => s.why.length > 1);
+      const group = (parent, list) => {
+        const ul = el(parent, "ul", "vz-where");
+        for (const s of list) {
+          const b = el(el(ul, "li", s.fits ? "is-in" : ""), "button");
+          b.type = "button";
+          b.title = "Studia questa fascia";
+          el(b, "strong", "", s.rule.name);
+          el(b, "span", "", `${daysOf(s.rule.weekdays)} ${s.rule.start}–${s.rule.end}`);
+          if (s.hand === "add") el(b, "em", "is-hand", "Aggiunta da te");
+          if (s.any_genre) el(b, "em", "is-hand", "Preferita: il genere non conta");
+          for (const w of s.why) el(b, "em", "", w.text);
+          b.onclick = () => { open(s.rule.name, s.discovery, `calendar:${s.discovery.slot_key}`); $("vzName").scrollIntoView({ behavior: "smooth", block: "center" }); };
+          const key = s.discovery.slot_key, li = b.parentNode, name = s.rule.name;
+          if (everywhere) continue;
+          if (s.hand === "exclude") choice(li, "Rimettila", "songs", set("exclude", key, true), `Rimessa in ${name}.${later}`, song);
+          else if (s.hand === "add") choice(li, "Annulla", "songs", set("add", key, true), `Non è più aggiunta a ${name}.${later}`, song);
+          else if (s.fits) choice(li, "Togli da qui", "songs", set("exclude", key, false), `Tolta da ${name}.${later}`, song);
+          else if (s.can_add) choice(li, "Metti qui", "songs", set("add", key, false), `Aggiunta a ${name}.${later}`, song);
+        }
+      };
+      if (!everywhere) el(box, "h3", "", yes.length ? `Può suonare in ${yes.length} ${yes.length === 1 ? "fascia" : "fasce"} su ${slots.length}` : `Non può suonare in nessuna delle ${slots.length} fasce`);
+      if (yes.length) group(box, yes);
+      if (near.length) { el(box, "h3", "", "Ci andrebbe quasi: un solo motivo la tiene fuori"); group(box, near); }
+      if (no.length) {
+        const more = el(box, "details");
+        el(more, "summary", "", `Fuori per più motivi (${no.length})`);
+        group(more, no);
+      }
+      box.hidden = false;
+      $("vzFindNote").textContent = saved;
+      SismaStars.paint(box);
+      SismaCovers.watch(box);
+    } catch (e) { console.error(e); $("vzFindNote").textContent = "Non riesco a leggere le fasce. Controlla che SISMA sia acceso."; }
   }
 
   // ---------- start ----------

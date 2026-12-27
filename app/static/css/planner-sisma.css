@@ -199,3 +199,4 @@
 }
 .candidate-action {white-space:nowrap;text-align:right}
 .candidate-action .star {vertical-align:middle;margin-right:6px}
+.song-choices {display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}

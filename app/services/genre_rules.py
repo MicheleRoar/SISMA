@@ -15,7 +15,8 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 import numpy as np
 
 ALL = "*"
-ACTIONS = ("add", "exclude")
+ACTIONS = ("add", "exclude", "allow")  # allow: no longer one of those never wanted, without asking for it
+OPPOSITES = {"add": ("exclude",), "allow": ("exclude",), "exclude": ("add", "allow")}
 KNOWN = 50  # popularity from which a track left out is worth showing
 
 
@@ -50,16 +51,20 @@ class GenreRules:
         if isinstance(saved, dict):
             self._rules = {a: dict(saved.get(a) or {}) for a in ACTIONS}
 
+    @staticmethod
+    def _clean(value: str) -> str:
+        return value.strip().lower()
+
     def choose(self, action: str, genre: str, scope: str = ALL) -> None:
         """The last choice wins: it cancels the opposite one, everywhere if it is for all."""
-        genre = genre.strip().lower()
+        genre = self._clean(genre)
         if action not in ACTIONS or not genre or "," in genre:
             raise ValueError("Scelta non valida.")
-        opposite = "exclude" if action == "add" else "add"
         with self._lock:
             self._read()
-            for s in list(self._rules[opposite]) if scope == ALL else [scope]:
-                self._drop(opposite, genre, s)
+            for opposite in OPPOSITES[action]:
+                for s in list(self._rules[opposite]) if scope == ALL else [scope]:
+                    self._drop(opposite, genre, s)
             mine = self._rules[action].setdefault(scope, [])
             if genre not in mine:
                 mine.append(genre)
@@ -68,7 +73,7 @@ class GenreRules:
     def undo(self, action: str, genre: str, scope: str = ALL) -> None:
         with self._lock:
             self._read()
-            self._drop(action, genre.strip().lower(), scope)
+            self._drop(action, self._clean(genre), scope)
             self._save()
 
     def _drop(self, action: str, genre: str, scope: str) -> None:
@@ -97,9 +102,10 @@ class GenreRules:
         out = []
         for slot in slots:
             key, discovery = slot_key(slot["rule"]), slot["discovery"]
-            add, exclude = ([self._rules[a].get(s, []) for s in (ALL, key)] for a in ACTIONS)
+            add, exclude, allow = ([self._rules[a].get(s, []) for s in (ALL, key)] for a in ACTIONS)
             # an added genre also stops being one of those never wanted
-            banned = [g for g in _split(discovery["exclude_genres"]) + exclude[0] if g not in add[0] and g not in add[1]] + exclude[1]
+            back = {g for genres in add + allow for g in genres}
+            banned = [g for g in _split(discovery["exclude_genres"]) + exclude[0] if g not in back] + exclude[1]
             genres = _split(discovery["genres"]) + add[0] + add[1]
             out.append({**slot, "discovery": {**discovery, "slot_key": key, "genres": ",".join(dict.fromkeys(genres)),
                                               "exclude_genres": ",".join(dict.fromkeys(banned))}})

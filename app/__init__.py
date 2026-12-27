@@ -8,6 +8,7 @@ from .services.clean_copy import CleanCopy
 from .services.covers import Covers
 from .services.favorites import Favorites
 from .services.genre_rules import GenreRules
+from .services.song_rules import SongRules
 from .services.data_store import DataStore
 from .services.extender_service import ExtenderService
 from .services.jobs import JobRunner
@@ -39,6 +40,7 @@ def load_core_services(app):
 
     config = RecommenderConfig(k=50, max_per_artist=2)
     recommender = PlaylistRecommender(store, config=config)
+    recommender.never = lambda: app.config["SONG_RULES"].everywhere()
     planner_service = PlannerService(recommender)
 
     app.config.update(
@@ -76,6 +78,7 @@ def create_app():
     # -------------------------
     # Core services (singletons)
     # -------------------------
+    app.config["SONG_RULES"] = SongRules(DATA_DIR / "song_rules.json")
     load_core_services(app)
 
     app.config["COVERS"] = Covers(DATA_DIR / "covers.json")

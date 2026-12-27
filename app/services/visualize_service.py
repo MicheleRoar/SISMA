@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import time
+from functools import cached_property
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -17,6 +18,7 @@ from .flow import normalize_flow
 from .planner_service import PlannerService
 from .presets import PRESETS
 from .recommender import PlaylistRecommender, normalize_artists_field
+from .song_slots import SongFinder
 
 PLAYLIST = 50  # tracks of a Discovery playlist
 RANGES = ("tempo", "energy", "danceability", "valence", "loudness", "year")
@@ -95,6 +97,10 @@ class VisualizeService:
         at = {t: row for row, t in enumerate(self.df["track_id"])} if track_ids else {}
         return [at[t] for t in track_ids if t in at]
 
+    @cached_property
+    def finder(self) -> SongFinder:
+        return SongFinder(self.df)
+
     def names(self, rows: List[int]) -> List[dict]:
         rows = [int(r) for r in rows[:MAX_NAMES] if 0 <= int(r) < self.n]
         return [{
@@ -130,7 +136,7 @@ class VisualizeService:
         elif req.include_genres or req.include_artists:
             label = "Generi e artisti" if req.include_genres and req.include_artists else "Generi" if req.include_genres else "Artisti"
             step(label, idx, ", ".join(req.include_genres + req.include_artists))
-        if req.exclude_artists or req.exclude_genres:
+        if req.exclude_artists or req.exclude_genres or self.rec.never():
             idx = step("Esclusioni", self.rec._apply_exclusions(
                 idx, exclude_artists=req.exclude_artists, exclude_genres=req.exclude_genres),
                 ", ".join(req.exclude_genres + req.exclude_artists))

@@ -7,6 +7,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+from functools import lru_cache
+
 import numpy as np
 import pandas as pd
 
@@ -885,6 +887,12 @@ class PlaylistRecommender:
         idx = np.asarray(idx, dtype=np.int64)
         return idx[(exp[idx] == 0)]
 
+    never = staticmethod(frozenset)  # returns the tracks the user never wants: set by the app
+
+    @lru_cache(maxsize=32)
+    def rows_of_tracks(self, track_ids: frozenset) -> np.ndarray:
+        return np.flatnonzero(self.df["track_id"].isin(track_ids).to_numpy())
+
     def _apply_exclusions(
         self,
         idx: np.ndarray,
@@ -896,6 +904,9 @@ class PlaylistRecommender:
         exclude_genres = [str(x).strip() for x in (exclude_genres or []) if str(x).strip()]
 
         idx = np.asarray(idx, dtype=np.int64)
+        never = self.never()
+        if never:
+            idx = idx[~np.isin(idx, self.rows_of_tracks(never))]
         if idx.size == 0:
             return idx
 

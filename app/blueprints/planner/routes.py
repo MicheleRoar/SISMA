@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Set
 from flask import Blueprint, current_app, jsonify, render_template, request
 
 from app.services.calendar import rules_calendar
+from app.services.covers import TRACK_ID
 from app.services.genre_rules import ALL, cost_of_genres, left_out
 from app.services.presets import PRESETS
 from app.services.planner_service import PlannerService
@@ -138,13 +139,16 @@ def api_candidates():
             if str(x).strip()
         }
 
+        by_hand, never = current_app.config["SONG_RULES"].for_slot(discovery)
         svc = _svc()
 
         res = svc.get_candidates_for_discovery_payload(
             discovery_payload=discovery,
             day_iso=day_iso,
             k=k,
-            exclude_track_ids_global=exclude_track_ids_global,
+            exclude_track_ids_global=exclude_track_ids_global | never,
+            favorites=set(current_app.config["FAVORITES"].ids()),
+            by_hand=by_hand,
             seed=seed,
             slot_id=slot_id,
         )
@@ -321,6 +325,20 @@ def api_genres_choose():
     return jsonify(_genre_state())
 
 
+@bp.post("/api/songs/choose")
+def api_songs_choose():
+    """One song: {action: add | exclude, track_id, scope: "*" or the slot_key, undo?: bool}"""
+    payload = request.get_json(silent=True) or {}
+    rules, scope = current_app.config["SONG_RULES"], str(payload.get("scope") or "")
+    action, track_id = str(payload.get("action")), str(payload.get("track_id") or "")
+    if scope != ALL and scope not in {s["discovery"]["slot_key"] for s in _calendar()}:
+        return jsonify({"ok": False, "error": "Fascia sconosciuta."}), 400
+    if action not in ("add", "exclude") or (action, scope) == ("add", ALL) or not TRACK_ID.fullmatch(track_id):
+        return jsonify({"ok": False, "error": "Scelta non valida."}), 400
+    (rules.undo if payload.get("undo") else rules.choose)(action, track_id, scope)
+    return jsonify({"ok": True})
+
+
 @bp.post("/api/prepare_plan")
 def api_prepare_plan():
     """
@@ -359,6 +377,7 @@ def api_prepare_plan():
             for day, ids in (busy.items() if isinstance(busy, dict) else ()) if isinstance(ids, list)
         }
 
+        by_hand, never = current_app.config["SONG_RULES"].for_slot(discovery)
         svc = _svc()
 
         # IMPORTANT: requires PlannerService.prepare_plan(...)
@@ -372,6 +391,8 @@ def api_prepare_plan():
             exclude_by_day=exclude_by_day,
             recent=_as_set_str(payload.get("recent")),
             favorites=set(current_app.config["FAVORITES"].ids()),
+            by_hand=by_hand,
+            exclude_track_ids_global=never,
             variation=secrets.randbelow(1_000_000_000),  # other tracks every time
         )
 

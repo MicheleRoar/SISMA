@@ -1,7 +1,8 @@
 # app/services/favorites.py
 """The tracks starred by the user, kept in data/favorites.json.
 
-The Planner plays them first in the slots where they fit, once per calendar."""
+The Planner plays them first in the slots whose limits they respect, whatever their genre
+(genres belong to the artist, not to the song), once per calendar."""
 from __future__ import annotations
 
 import json

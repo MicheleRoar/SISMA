@@ -309,35 +309,7 @@
     window.addEventListener("load", later); // spotify.js may restore a previous selection
   }
 
-  // ---------- covers: asked only for the rows that come into view ----------
-  if (tbody) {
-    const waiting = new Map(); // track id -> its link
-    let timer = 0;
-    const load = async () => {
-      timer = 0;
-      const batch = new Map([...waiting].slice(0, 12));
-      batch.forEach((_, id) => waiting.delete(id));
-      if (waiting.size) timer = setTimeout(load, 50);
-      try {
-        const found = await (await fetch(`/api/covers?ids=${[...batch.keys()].join(",")}`)).json();
-        for (const [id, url] of Object.entries(found)) {
-          const img = document.createElement("img");
-          img.alt = "";
-          img.onload = () => batch.get(id).replaceChildren(img); // otherwise the note stays
-          img.src = url;
-        }
-      } catch { /* the note stays */ }
-    };
-    const seen = new IntersectionObserver((entries) => {
-      for (const e of entries) {
-        if (!e.isIntersecting) continue;
-        seen.unobserve(e.target);
-        waiting.set(e.target.dataset.cover, e.target);
-        if (!timer) timer = setTimeout(load, 50);
-      }
-    }, { rootMargin: "200px" });
-    tbody.querySelectorAll("[data-cover]").forEach((a) => seen.observe(a));
-  }
+  if (tbody) SismaCovers.watch(tbody);
 
   // ---------- this week, from the plan saved by the Planner ----------
   (function renderWeek() {

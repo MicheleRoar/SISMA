@@ -21,6 +21,16 @@
       <p class="vz-error" id="vzError" role="alert" hidden></p>
 
       <section class="card">
+        <h2>Dove va questa canzone?</h2>
+        <div class="vz-find">
+          <input type="search" id="vzFind" placeholder="Titolo, artista o link di Spotify" aria-label="Cerca una canzone" autocomplete="off">
+          <ul id="vzFound" aria-label="Canzoni trovate" hidden></ul>
+        </div>
+        <p class="muted vz-small" id="vzFindNote" role="status">Scegli una canzone e guarda in quali fasce del calendario può suonare, e perché non nelle altre. Puoi anche aggiungerla o escluderla.</p>
+        <div id="vzWhere" hidden></div>
+      </section>
+
+      <section class="card">
         <div class="card-line"><h2>Le fasce a confronto</h2><span class="muted vz-small">Clicca una fascia per studiarla</span></div>
         <div class="vz-scroll"><table class="vz-slots">
           <thead><tr><th>Fascia</th><th>Canzoni nei limiti</th><th title="Playlist da 50 brani tutti diversi, massimo 2 per artista">Playlist possibili</th><th>BPM</th><th>Energia</th><th>Danceability</th><th>Mood</th></tr></thead>
@@ -78,16 +88,18 @@
 
       <section class="card">
         <div class="card-line"><h2 id="vzSongsTitle">Chi c'è nel pool</h2>
-          <div class="vz-actions"><button type="button" class="mini-btn" id="vzTop" aria-pressed="true">Le più note</button><button type="button" class="mini-btn" id="vzRandom" aria-pressed="false">A caso</button><button type="button" class="mini-btn" id="vzStarred" aria-pressed="false">Preferiti</button></div>
+          <div class="vz-actions"><button type="button" class="mini-btn" id="vzTop" aria-pressed="true">Le più note</button><button type="button" class="mini-btn" id="vzRandom" aria-pressed="false">A caso</button><button type="button" class="mini-btn" id="vzStarred" aria-pressed="false">Preferiti</button><button type="button" class="mini-btn" id="vzChoices" aria-pressed="false">Scelte a mano</button></div>
         </div>
         <div class="vz-scroll"><table class="vz-songs">
           <thead><tr><th><span class="sr-only">Preferito</span></th><th>Brano</th><th>Artista</th><th>Generi</th><th>Anno</th><th>BPM</th><th>Energia</th><th>Mood</th><th>Popolarità</th></tr></thead>
           <tbody id="vzSongs"></tbody>
         </table></div>
+        <p class="covers-credit">Copertine da Spotify: clicca su copertina o titolo per aprire il brano.</p>
       </section>
     </main>
   </div>
   <script src="{{ url_for('static', filename='js/favorites.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/covers.js') }}"></script>
   <script>window.SISMA_PRESETS = {{ presets | tojson }};</script>
   <script src="{{ url_for('static', filename='js/visualize.js') }}"></script>
 </body>

@@ -45,7 +45,7 @@ window.SismaStars = (() => {
     try {
       const r = await fetch("/api/favorites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ track_id: id, starred: on }) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      document.dispatchEvent(new CustomEvent("sisma:stars"));
+      document.dispatchEvent(new CustomEvent("sisma:stars", { detail: id }));
     } catch (error) {
       console.error(error);
       on ? ids.delete(id) : ids.add(id);

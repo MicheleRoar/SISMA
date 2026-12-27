@@ -778,6 +778,40 @@
     render();
   }
 
+  // Never again in this slot, or anywhere: it also leaves the days already planned
+  function initExcludeTrack() {
+    const dialog = $("songDialog");
+    let track = null, slot = null;
+    $("btnExcludeTrack").addEventListener("click", () => {
+      const now = current();
+      track = now?.tracks.find((t) => t.track_id === trackId);
+      if (!track) return;
+      slot = now.slot;
+      $("songTitle").textContent = `Escludere “${safeText(track.title, "questo brano")}”?`;
+      $("songSlot").hidden = !slot.discovery?.slot_key; // only the calendar slots remember it
+      $("songSlot").textContent = `Solo da ${safeText(slot.name, "questa fascia")}`;
+      $("songError").hidden = true;
+      dialog.showModal();
+    });
+    const exclude = async (scope, from) => {
+      try { await post("/planner/api/songs/choose", { action: "exclude", track_id: track.track_id, scope }); } catch (e) {
+        $("songError").textContent = `Non riuscito: ${e.message}`;
+        $("songError").hidden = false;
+        return;
+      }
+      const tracks = current()?.tracks || [], at = tracks.findIndex((t) => t.track_id === track.track_id);
+      trackId = (tracks[at + 1] || tracks[at - 1])?.track_id ?? null;
+      for (const s of from) for (const day of Object.keys(s.playlistsByDay || {})) s.playlistsByDay[day] = s.playlistsByDay[day].filter((t) => t.track_id !== track.track_id);
+      closeCandidates();
+      save();
+      render();
+      dialog.close();
+    };
+    $("songSlot").addEventListener("click", () => exclude(slot.discovery.slot_key, Object.values(slots).filter((s) => s.discovery?.slot_key === slot.discovery.slot_key)));
+    $("songAll").addEventListener("click", () => exclude("*", Object.values(slots)));
+    $("songCancel").addEventListener("click", () => dialog.close());
+  }
+
   function deleteSelectedSlot() {
     const slot = slots[selected.slotId];
     if (!slot || !confirm(`Eliminare la fascia “${slot.name}” da tutti i giorni?\n\nL'operazione non si può annullare.`)) return;
@@ -920,7 +954,7 @@
       $("genreChoicesBox").hidden = !state.choices.length;
       $("genreChoicesTitle").textContent = `Le tue scelte (${state.choices.length})`;
       $("genreChoices").replaceChildren(...state.choices.map((c) =>
-        row(c.genre, `${c.action === "add" ? "Aggiunto" : "Escluso"}: ${where(c.scope)}`, null, "Annulla", () => choose(c.action, c.genre, c.scope === "*" ? "all" : c.scope, true).then(load))));
+        row(c.genre, `${{ add: "Aggiunto", exclude: "Escluso", allow: "Riammesso" }[c.action]}: ${where(c.scope)}`, null, "Annulla", () => choose(c.action, c.genre, c.scope === "*" ? "all" : c.scope, true).then(load))));
     }
 
     async function load() {
@@ -981,6 +1015,16 @@
       } catch (e) { console.error(e); }
       load();
     }
+
+    // The genres may have changed in the Visualizer, or since the plan was made
+    const refresh = async () => {
+      try {
+        const resp = await fetch("/planner/api/genres");
+        if (resp.ok) keep(await resp.json());
+      } catch (e) { console.error(e); }
+    };
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+    refresh();
 
     $("btnLeftOut").addEventListener("click", () => open("add"));
     $("btnExcludeGenre").addEventListener("click", () => open("exclude"));
@@ -1703,6 +1747,7 @@
   $("btnExportPlanning").addEventListener("click", exportPlanningCsv);
   $("btnDeleteSlot").addEventListener("click", deleteSelectedSlot);
   $("btnRemoveTrack").addEventListener("click", removeTrack);
+  initExcludeTrack();
   $("btnClearPlan").addEventListener("click", () => {
     if (!confirm("Svuotare tutto il piano?\n\nSe ti serve ancora, annulla e usa prima “Salva JSON”.")) return;
     slots = {};

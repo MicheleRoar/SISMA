@@ -563,8 +563,11 @@ class PlannerService:
         total_needed: int,
         random_state: int,
         exclude_track_ids: Set[str],
+        by_hand: Optional[Set[str]] = None,
     ) -> pd.DataFrame:
         """
+        by_hand: tracks taken whatever their genre, if they respect the limits.
+
         Build one global candidate pool for the whole slot.
 
         Logic:
@@ -751,8 +754,29 @@ class PlannerService:
         asked = pool2["track_id"].isin(track_ids.iloc[rows[0]])
         right_genre = pool2["track_id"].isin(track_ids.iloc[strict_universe_idx])
         pool2["level"] = np.select([ranged & asked, ranged & right_genre, right_genre, ranged], [0, 1, 2, 3], 4)
+        hand = self._by_hand_rows(req, by_hand, exclude_track_ids)
+        if hand.size:
+            chosen = self.rec.recommend_from_pool(user_input=req.user_input, ranges=req.ranges, pool_idx=hand, k=len(hand), max_per_artist=999999,
+                                                  allow_explicit=req.allow_explicit, shuffle_within_top=False, dontcare=req.dontcare)
+            chosen["level"] = 0
+            pool2 = pd.concat([chosen, pool2[~pool2["track_id"].isin(chosen["track_id"])]], ignore_index=True)
         pool2 = pool2.sort_values(["level", "match", "popularity"], ascending=[True, False, False]).reset_index(drop=True)
         return pool2
+
+    def _any_genre(self, req: PlannerRequest, favorites: Set[str]) -> Set[str]:
+        """The favourites for which the genre does not count: genres belong to the artist,
+        not to the song. Artists and words excluded from the slot still do."""
+        if not favorites:
+            return set()
+        rows = self.rec._apply_exclusions(self.rec.rows_of_tracks(frozenset(favorites)), exclude_artists=req.exclude_artists)
+        text, words = self.rec._kw_blob.iloc[rows], [w.lower() for w in req.exclude_keywords]
+        return {t for t, blob in zip(self.rec.df["track_id"].iloc[rows], text) if not any(w in blob for w in words)}
+
+    def _by_hand_rows(self, req: PlannerRequest, by_hand: Optional[Set[str]], exclude_track_ids: Set[str]) -> np.ndarray:
+        wanted = frozenset(by_hand or ()) - set(exclude_track_ids)
+        rows = self.rec.rows_of_tracks(wanted) if wanted else np.array([], dtype=np.int64)
+        rows = self.rec._filter_explicit_indices(rows, allow_explicit=req.allow_explicit)
+        return self.rec._filter_by_ranges(rows, self.rec._normalize_ranges(req.ranges))
 
     def _split_popularity_buckets(self, pool_df: pd.DataFrame) -> Dict[str, pd.DataFrame]:
         """
@@ -961,6 +985,7 @@ class PlannerService:
         plays: Counter,
         variation: Optional[int] = None,
         starred: Optional[Set[str]] = None,
+        by_hand: Optional[Set[str]] = None,
     ) -> pd.DataFrame:
         """Italian tracks for this slot: inside the limits first, then the closest ones."""
         df = self.rec.df
@@ -970,6 +995,7 @@ class PlannerService:
             text = self.rec._kw_blob.iloc[rows]
             bad = np.logical_or.reduce([text.str.contains(w.lower(), regex=False).to_numpy() for w in req.exclude_keywords])
             rows = rows[~bad]
+        rows = np.union1d(rows, np.intersect1d(self._by_hand_rows(req, by_hand, exclude_track_ids), self._italian_rows))
         rows, excess = closest_first(df, rows, self.rec._normalize_ranges(req.ranges))
 
         pool = df.iloc[rows].copy()
@@ -1075,6 +1101,8 @@ class PlannerService:
         exclude_track_ids_global: Optional[Set[str]] = None,
         seed: int = 42,
         slot_id: str = "slot",
+        by_hand: Optional[Set[str]] = None,
+        favorites: Optional[Set[str]] = None,
     ) -> Dict[str, Any]:
         """
         k: how many tracks the pool is prepared for, not how many are returned.
@@ -1094,12 +1122,14 @@ class PlannerService:
 
         total_needed = int(k)
         rs = _stable_int_seed(str(seed), slot_id, str(day_iso), "candidates")
+        by_hand = set(by_hand or ()) | self._any_genre(req, set(favorites or ()))
 
         master_pool = self._build_master_pool(
             req,
             total_needed=total_needed,
             random_state=rs,
             exclude_track_ids=exclude_track_ids_global,
+            by_hand=by_hand,
         )
 
         if master_pool is None or master_pool.empty:
@@ -1159,13 +1189,15 @@ class PlannerService:
         exclude_by_day: Optional[Dict[str, Set[str]]] = None,
         recent: Optional[Set[str]] = None,
         favorites: Optional[Set[str]] = None,
+        by_hand: Optional[Set[str]] = None,
         variation: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Generate playlists for multiple days for a single slot.
 
         recent: tracks of the plan being replaced, used only when the others are over.
-        favorites: first of all where they respect limits and genres, unless the plan
+        by_hand: tracks put in this slot by the user, first of all if they respect the limits.
+        favorites: first of all where they respect the limits, whatever their genre, unless the plan
         already plays them in another slot.
         variation: another number, other tracks. None: always the same, best match first.
 
@@ -1186,19 +1218,23 @@ class PlannerService:
         total_needed = len(day_isos) * int(k)
         rs = _stable_int_seed(str(seed), slot_id, "master_pool")
 
+        plays = Counter(t for ids in (exclude_by_day or {}).values() for t in ids)
+        fresh = set(favorites or ()) - set(plays)
+        starred = fresh | set(by_hand or ())
+        by_hand = set(by_hand or ()) | self._any_genre(req, fresh)
+
         master_pool = self._build_master_pool(
             req,
             total_needed=total_needed + len(busy),
             random_state=rs,
             exclude_track_ids=exclude_track_ids_global,
+            by_hand=by_hand,
         )
 
         # Within a level, tracks that never play in the other slots of the plan come first,
         # then they are drawn. Outside the limits (2 and 4) the closest still come first.
         # Levels 0 and 1 differ only in popularity: a new track of level 1 beats one already
         # heard, unless few people know it.
-        plays = Counter(t for ids in (exclude_by_day or {}).values() for t in ids)
-        starred = set(favorites or ()) - set(plays)
         plays.update(recent or ())
         if master_pool is not None and not master_pool.empty:
             master_pool["plays"] = master_pool["track_id"].map(plays).fillna(0)
@@ -1221,7 +1257,7 @@ class PlannerService:
         if share:
             playlists_by_day = self._distribute_with_italian_share(
                 master_pool,
-                self._italian_pool(req, exclude_track_ids_global, exclude_by_day, plays, variation, starred),
+                self._italian_pool(req, exclude_track_ids_global, exclude_by_day, plays, variation, starred, by_hand),
                 share=share,
                 classic_share=classic,
                 day_isos=day_isos,
@@ -1320,8 +1356,10 @@ class PlannerService:
         cooldown_days: int = 2,
         window_start_iso: Optional[str] = None,
         exclude_by_day: Optional[Dict[str, Set[str]]] = None,
+        exclude_track_ids_global: Optional[Set[str]] = None,
         recent: Optional[Set[str]] = None,
         favorites: Optional[Set[str]] = None,
+        by_hand: Optional[Set[str]] = None,
         variation: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
@@ -1411,11 +1449,12 @@ class PlannerService:
             k=int(computed_k),
             max_per_artist=int(max_per_artist),
             cooldown_days=int(cooldown_days),
-            exclude_track_ids_global=set(),
+            exclude_track_ids_global=exclude_track_ids_global,
             minutes=slot_minutes if slot_minutes > 0 else None,
             exclude_by_day=exclude_by_day,
             recent=recent,
             favorites=favorites,
+            by_hand=by_hand,
             variation=variation,
             seed=_stable_int_seed("plan", rule_id, startDateISO),
             slot_id=rule_id,
