@@ -254,3 +254,8 @@ html[data-theme="sisma"] body {font-size:16px;line-height:1.45;background:var(--
 @media(max-width:440px) {.pill {padding:7px 8px;font-size:.75rem}}
 .discovery-page .chips:empty {display:none!important}
 @media (max-width:760px) {.discovery-page .song-table {min-width:860px}}
+/* "Reduce motion": nothing moves, the light of the loader only fades in and out */
+@media(prefers-reduced-motion:reduce) {
+ .loading-screen:not(.is-hidden) canvas {animation:loader-breathe 1.6s ease-in-out infinite alternate!important}
+}
+@keyframes loader-breathe {from {opacity:1} to {opacity:.45}}

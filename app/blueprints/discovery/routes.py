@@ -527,6 +527,14 @@ def index():
     )
 
 
+@bp.after_request
+def _keep_page_for_loader(response):
+    # The loader fetches the page and then opens it: the second time comes from the cache.
+    if request.endpoint == "discovery.generate" and response.status_code == 200 and response.mimetype == "text/html":
+        response.headers["Cache-Control"] = "private, max-age=10"
+    return response
+
+
 @bp.route("/generate", methods=["GET"])
 def generate():
     recommender = current_app.config["RECOMMENDER"]

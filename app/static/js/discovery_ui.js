@@ -238,7 +238,7 @@
         beat = 60 / Math.min(190, Math.max(45, bpm));
         $("loadingSub").textContent = [name, lo != null && hi != null ? `${lo}–${hi} BPM` : ""].filter(Boolean).join(" · ");
         size();
-        if (still.matches) { paint(beat * 0.1); return; }
+        if (still.matches) { paint(beat * 0.1); return; } // the CSS makes it fade gently instead
         t0 = performance.now();
         raf = requestAnimationFrame(loop);
       } else if (!on && raf) {

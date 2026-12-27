@@ -1964,19 +1964,23 @@ function hideLoader() {
     const btn = form.querySelector('button[type="submit"]');
     if (btn) btn.disabled = true;
 
-    const targetUrl = buildTargetUrl();
+    e.preventDefault();
+    let targetUrl = buildTargetUrl();
     const currentUrl = window.location.pathname + window.location.search + window.location.hash;
 
     // stesso URL finale = alcuni browser non rifanno bene il lifecycle della pagina
     if (targetUrl === currentUrl) {
-      e.preventDefault();
-
       const bust = `_ts=${Date.now()}`;
       const [urlNoHash, hash = ""] = targetUrl.split("#");
       const sep = urlNoHash.includes("?") ? "&" : "?";
 
-      window.location.assign(`${urlNoHash}${sep}${bust}${hash ? "#" + hash : ""}`);
+      targetUrl = `${urlNoHash}${sep}${bust}${hash ? "#" + hash : ""}`;
     }
+
+    // A browser can freeze the loader as soon as it starts to leave the page, so wait
+    // here first. The page is then opened from the browser cache (see generate()).
+    const go = () => window.location.assign(targetUrl);
+    fetch(targetUrl.split("#")[0]).then((r) => r.text()).then(go, go);
   });
 
   window.addEventListener("load", hideLoader);
