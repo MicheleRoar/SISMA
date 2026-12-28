@@ -95,6 +95,10 @@ class SongIndex:
             return wanted in self._artists.get(song_key(name, ""), [])
         return any(wanted & a for a in self._artists.get(song_key(name, ""), []))
 
+    def has_same(self, track_id: str, name: str, artist_ids: List[str]) -> bool:
+        """The same title by exactly the same artists."""
+        return track_id in self._ids or set(artist_ids) in self._artists.get(song_key(name, ""), [])
+
 
 def _key_artist(ids: List[str], composers: set) -> str:
     if not ids:

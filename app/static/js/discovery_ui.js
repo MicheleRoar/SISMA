@@ -310,33 +310,4 @@
   }
 
   if (tbody) SismaCovers.watch(tbody);
-
-  // ---------- this week, from the plan saved by the Planner ----------
-  (function renderWeek() {
-    let plan;
-    try { plan = JSON.parse(localStorage.getItem("sisma_planner_plan_v1") || "null"); } catch { return; }
-    const slots = Object.values(plan?.slots || {});
-    if (!slots.length) return;
-    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const now = new Date(), start = new Date(now);
-    start.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-    const grid = $("weekGrid");
-    let found = 0;
-    for (let i = 0; i < 7; i++) {
-      const day = new Date(start);
-      day.setDate(start.getDate() + i);
-      const col = add(grid, "div", "week-day" + (iso(day) === iso(now) ? " is-today" : ""));
-      add(col, "div", "week-head", day.toLocaleDateString("it-IT", { weekday: "short", day: "numeric" }));
-      slots.filter((s) => (s.playlistsByDay?.[iso(day)] || []).length)
-        .sort((a, b) => String(a.start).localeCompare(String(b.start)))
-        .forEach((s) => {
-          found++;
-          const block = add(col, "div", "week-block");
-          if (/^#[0-9a-f]{6}$/i.test(s.color || "")) block.style.setProperty("--block-color", s.color);
-          add(block, "strong", "", s.name || "Fascia");
-          add(block, "span", "", `${s.start}–${s.end}`);
-        });
-    }
-    $("weekCard").hidden = !found;
-  })();
 })();

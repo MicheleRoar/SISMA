@@ -175,18 +175,6 @@ html[data-theme="sisma"] body {font-size:16px;line-height:1.45;background:var(--
 .discovery-page .loading-text {color:var(--text);font-family:inherit;font-size:1.5rem;font-weight:750;letter-spacing:-.03em;line-height:1.15;text-transform:none}
 .loading-sub {margin-top:8px;color:var(--accent);font-size:.875rem;font-weight:600;font-variant-numeric:tabular-nums}
 
-.discovery-page .week {margin-top:18px;padding:22px 24px}
-.discovery-page .week[hidden] {display:none}
-.link-arrow {color:var(--accent);font-size:.875rem;font-weight:600;text-decoration:none}
-.week-grid {display:grid;grid-template-columns:repeat(7,minmax(110px,1fr));margin-top:16px;overflow-x:auto}
-.week-day {border-left:1px solid var(--line-soft);padding:0 8px 6px;min-height:90px}
-.week-day:first-child {border-left:0}
-.week-head {font-size:.8125rem;font-weight:650;text-transform:capitalize;color:var(--muted);padding-bottom:10px;text-align:center}
-.is-today .week-head {color:var(--accent)}
-.week-block {background:color-mix(in srgb,var(--block-color,var(--accent)) 26%,#121619);border-left:3px solid var(--block-color,var(--accent));border-radius:7px;padding:8px 9px;margin-bottom:7px;font-size:.75rem}
-.week-block strong {display:block;font-size:.8125rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.week-block span {color:#d2d8d3;font-variant-numeric:tabular-nums}
-
 /* Extender remains a real destination with its original controls. */
 .extender-page > .wrap {max-width:1510px;padding:26px 28px 60px}
 .extender-page .extender-workspace {padding:0;margin-top:24px;gap:22px}
@@ -216,7 +204,7 @@ html[data-theme="sisma"] body {font-size:16px;line-height:1.45;background:var(--
  .sisma-brand {font-size:1.4rem}.sisma-brand svg{width:28px}
  .sisma-nav nav {flex-direction:row;gap:4px;margin:0}.sisma-nav-link {padding:10px;min-height:40px;font-size:.8125rem;gap:6px}.sisma-nav-link svg {width:17px}
  .discovery-page .wrap,.extender-page > .wrap {padding:16px 14px 40px}
- .discovery-page .form > .card,.discovery-page .results,.discovery-page .week {padding:16px}
+ .discovery-page .form > .card,.discovery-page .results {padding:16px}
  .preset-pills {grid-template-columns:repeat(2,minmax(0,1fr))}.hero-body {padding:18px}.hero canvas {opacity:.28}.profile-sliders,.discovery-page .filter-grid {grid-template-columns:1fr}.discovery-page .advanced-row .grid-2 {gap:16px}.flow-note {display:none}
  .discovery-page .advanced-row {flex-direction:column}
  .sisma-heading h1 {font-size:2rem}.sisma-topline {margin-bottom:18px;padding-bottom:16px}

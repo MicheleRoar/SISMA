@@ -23,13 +23,18 @@ COLUMNS = ["id", "name", "artists", "id_artists", "year", "release_date", "date_
 
 
 def drop_repeats(df: pd.DataFrame, by_hand: set) -> pd.DataFrame:
-    """Same title and an artist in common: the most played stays, those chosen by hand always do."""
-    order = df.assign(_hand=df["id"].isin(by_hand)).sort_values(["_hand", "popularity"], ascending=False, kind="stable")
+    """Same title and an artist in common: the most played stays.
+
+    A song chosen by hand never sends away a more played one. It stays beside it if its
+    artists are not exactly the same (the original next to the one with a guest).
+    """
+    order = df.assign(_hand=df["id"].isin(by_hand)).sort_values(["popularity", "_hand"], ascending=False, kind="stable")
     composers = {i for ids, genres in zip(df["id_artists"], df["genres"])
                  if any(cleaning.CLASSICAL_GENRES.search(g) for g in genres) for i in ids}
     index, keep = cleaning.SongIndex(), []
     for row, track_id, name, ids, hand in zip(order.index, order["id"], order["name"], order["id_artists"], order["_hand"]):
-        if hand or not index.has(track_id, name, ids, composers):
+        repeat = index.has_same(track_id, name, ids) if hand else index.has(track_id, name, ids, composers)
+        if not repeat:
             keep.append(row)
             index.add(track_id, name, ids)
     return df.loc[sorted(keep)]

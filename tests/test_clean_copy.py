@@ -66,3 +66,17 @@ def test_rename_and_delete(data):
     for bad in (batch, "../archive"):
         with pytest.raises(KeyError):
             delete_batch(ext, bad)
+
+
+def test_repeats_and_songs_chosen_by_hand():
+    from app.services.clean_dataset import drop_repeats
+
+    songs = [  # id, title, artists, popularity
+        ("duet", "Die With A Smile", ["gaga", "mars"], 100), ("duet_hand", "Die With A Smile", ["mars", "gaga"], 87),
+        ("feat", "Sogna ragazzo", ["alfa", "vecchioni"], 58), ("solo_hand", "Sogna ragazzo", ["vecchioni"], 49),
+        ("old", "Canzone", ["x", "z"], 20), ("new_hand", "Canzone", ["x"], 60),
+        ("mine_hand", "Nuova", ["y"], 0), ("live", "Sogna ragazzo", ["vecchioni", "w"], 10),
+    ]
+    df = pd.DataFrame([{"id": i, "name": n, "id_artists": a, "popularity": p, "genres": ["pop"]} for i, n, a, p in songs])
+    kept = set(drop_repeats(df, {i for i, *_ in songs if i.endswith("_hand")})["id"])
+    assert kept == {"duet", "feat", "solo_hand", "new_hand", "mine_hand"}

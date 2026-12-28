@@ -248,11 +248,27 @@
     });
     jobId = null;
     show($("extResults"), false);
-    renderBatches(data);
-    setStatus(`Aggiunte ${data.batch.tracks} tracce. Premi "Ricarica il dataset" per usarle in Discovery e Planner.`, "ok");
+    const n = data.batch.tracks;
+    await refresh(data, n === 1 ? "Aggiunta 1 traccia: è già in uso in Discovery, Visualizer e Planner." : `Aggiunte ${n} tracce: sono già in uso in Discovery, Visualizer e Planner.`);
   }));
 
   // ---------- batches ----------
+  // After a change the dataset reloads by itself; the button stays only if that fails.
+  async function refresh(data, done) {
+    renderBatches(data);
+    if (data.needs_reload) {
+      show($("extReload"), false);
+      try {
+        await runJob("reload", {});
+        renderBatches(await api("batches"));
+      } catch (e) {
+        show($("extReload"), true);
+        throw new Error(`modifica salvata, ma il dataset non si è ricaricato (${e.message}). Premi "Ricarica il dataset".`);
+      }
+    }
+    setStatus(done, "ok");
+  }
+
   function renderBatches(data) {
     const it = (n) => n.toLocaleString("it-IT", { useGrouping: "always" });
     $("extDatasetCount").textContent = it(data.dataset_tracks);
@@ -282,7 +298,6 @@
     const btn = e.target.closest("[data-do]");
     if (!btn || busy) return;
     const { batch, name, tracks: count } = btn.closest("tr").dataset, action = btn.dataset.do;
-    const reload = 'Premi "Ricarica il dataset" per applicare la modifica.';
     if (action === "rename") {
       const typed = prompt("Nuovo nome dell'estensione:", name);
       if (typed === null || !typed.trim() || typed.trim() === name) return;
@@ -290,9 +305,7 @@
     } else if (action === "delete") {
       if (!confirm(`Eliminare per sempre "${name}" (${count} tracce)?\nNon si può annullare. Per toglierla solo per ora, usa "Disattiva".`)) return;
       guarded(async () => {
-        const data = await api(`batches/${batch}/delete`, {});
-        renderBatches(data);
-        setStatus(`Estensione eliminata. ${data.needs_reload ? reload : ""}`, "ok");
+        await refresh(await api(`batches/${batch}/delete`, {}), "Estensione eliminata.");
       });
     } else if (action === "merge") {
       guarded(async () => {
@@ -302,7 +315,7 @@
         setStatus(`"${name}" è nel dataset pulito, già in uso in Discovery e Planner.`, "ok");
       });
     } else {
-      guarded(async () => { renderBatches(await api(`batches/${batch}`, { active: action === "on" })); setStatus(`Fatto. ${reload}`, "ok"); });
+      guarded(async () => refresh(await api(`batches/${batch}`, { active: action === "on" }), action === "on" ? "Estensione riattivata." : "Estensione disattivata."));
     }
   });
 
